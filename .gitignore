@@ -12,3 +12,8 @@ build/
 
 # macOS
 .DS_Store
+
+# Kept on this Mac, not part of the public app repo
+backend/
+frontend/
+.github/
