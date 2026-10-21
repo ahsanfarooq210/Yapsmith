@@ -12,6 +12,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private let palette = Palette.shared
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Two copies (say /Applications and a dev build) would both hear fn and paste everything twice; the newest wins.
+        NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
+            .filter { $0 != NSRunningApplication.current }
+            .forEach { $0.terminate() }
         NSApp.mainMenu = Self.mainMenu()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.image = NSImage(systemSymbolName: "wand.and.stars", accessibilityDescription: "Reword")
@@ -184,10 +188,12 @@ struct SettingsView: View {
                     SecureField("API key", text: $settings.apiKey, prompt: Text("Paste your key")).onSubmit(test)
                     if let page = settings.provider.keyPage { Link("Get a free key", destination: page) }
                 }
-                HStack {
+                if models.isEmpty {
                     TextField("Model", text: $settings.model, prompt: Text(settings.provider.fallbackModel))
-                    if !models.isEmpty {
-                        Menu("Choose") { ForEach(models, id: \.self) { name in Button(name) { settings.model = name } } }.fixedSize()
+                } else {
+                    // Keeps a model the user typed earlier selectable even if it isn't in the live list.
+                    Picker("Model", selection: Binding(get: { settings.activeModel }, set: { settings.model = $0 })) {
+                        ForEach(models.contains(settings.activeModel) ? models : [settings.activeModel] + models, id: \.self) { Text($0).tag($0) }
                     }
                 }
                 HStack {
@@ -201,6 +207,10 @@ struct SettingsView: View {
                 Text("AI")
             }
             .onChange(of: settings.provider) { models = []; testResult = nil }
+            .task(id: "\(settings.provider.rawValue) \(settings.hasKey)") {
+                guard settings.hasKey else { return }
+                models = (try? await Rewriter.models(settings.provider, key: settings.apiKey)) ?? []
+            }
 
             Section("Voice") {
                 Picker("I speak", selection: $settings.voiceLocale) {
@@ -251,14 +261,14 @@ struct SettingsView: View {
         }
     }
 
-    /// Loads the models this key can use (picking a good one if none is set), then sends a tiny request.
+    /// Loads the models this key can use (picking a good one only if none is chosen), then sends a tiny request.
     private func test() {
         testResult = "Testing…"
         Task {
             do {
                 if let found = try? await Rewriter.models(settings.provider, key: settings.apiKey), !found.isEmpty {
                     models = found
-                    if !found.contains(settings.activeModel) { settings.model = found[0] }
+                    if settings.model.isEmpty, !found.contains(settings.activeModel) { settings.model = found[0] }
                 }
                 let reply = try await Rewriter.complete(system: "Reply with the single word OK.", text: "ping")
                 testResult = "✓ Works with \(settings.activeModel) · replied “\(reply.prefix(20))”"
