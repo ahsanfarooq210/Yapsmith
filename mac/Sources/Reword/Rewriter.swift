@@ -1,0 +1,292 @@
+import Foundation
+import Security
+
+struct Action: Identifiable, Hashable {
+    let id: String
+    let title: String
+    let symbol: String
+    let instruction: String
+
+    static let rewrite: [Action] = [
+        .init(id: "rephrase", title: "Rephrase", symbol: "arrow.triangle.2.circlepath", instruction: "Rephrase it with fresh wording. Keep the meaning, length and tone."),
+        .init(id: "shorten", title: "Shorten", symbol: "arrow.down.right.and.arrow.up.left", instruction: "Make it noticeably shorter. Keep every key point."),
+        .init(id: "formalize", title: "Formalize", symbol: "textformat", instruction: "Make it formal and professional."),
+        .init(id: "expand", title: "Expand", symbol: "arrow.up.left.and.arrow.down.right", instruction: "Expand it with a little more detail and context. Do not invent facts."),
+        .init(id: "grammar", title: "Fix grammar", symbol: "checkmark", instruction: "Fix grammar, spelling and punctuation only. Change nothing else."),
+        .init(id: "bullets", title: "Bullet points", symbol: "list.bullet", instruction: "Turn it into short, clear bullet points."),
+        .init(id: "summarize", title: "Summarize", symbol: "text.append", instruction: "Summarize it in one or two sentences."),
+    ]
+    static let tones = ["Professional", "Friendly", "Confident", "Polite", "Persuasive", "Empathetic"].map {
+        Action(id: "tone-\($0)", title: $0, symbol: "", instruction: "Rewrite it in a \($0.lowercased()) tone.")
+    }
+    static let languages: [Action] = [
+        .init(id: "to-english", title: "Roman Urdu → English", symbol: "character.book.closed", instruction: "Translate it into natural, fluent English. The input may be Roman Urdu, Urdu or Hinglish."),
+        .init(id: "to-urdu", title: "English → Urdu", symbol: "character.book.closed", instruction: "Translate it into natural Urdu written in Urdu script."),
+    ]
+    static func custom(_ text: String) -> Action {
+        .init(id: "custom", title: "Custom", symbol: "sparkles", instruction: text)
+    }
+}
+
+enum Length: Int, CaseIterable {
+    case shorter, same, longer
+    var label: String { ["Shorter", "Same", "Longer"][rawValue] }
+    var hint: String { ["Make the result shorter than the input.", "", "Make the result a bit longer than the input."][rawValue] }
+}
+
+struct RewordError: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
+/// AI services with a free key and an OpenAI-style API. The user brings their own key; Reword has no server.
+enum Provider: String, CaseIterable, Identifiable {
+    case gemini, groq, openRouter, custom
+    var id: Self { self }
+
+    var name: String {
+        switch self {
+        case .gemini: "Google Gemini"
+        case .groq: "Groq"
+        case .openRouter: "OpenRouter"
+        case .custom: "Other (OpenAI-compatible)"
+        }
+    }
+
+    var hint: String {
+        switch self {
+        case .gemini: "Best with Urdu. Free key with a Google account."
+        case .groq: "Fastest replies. Free key, no card."
+        case .openRouter: "Many free models, including DeepSeek and Gemma."
+        case .custom: "Any service with an OpenAI-style API: paste its base URL."
+        }
+    }
+
+    /// Where the user gets a free key.
+    var keyPage: URL? {
+        switch self {
+        case .gemini: URL(string: "https://aistudio.google.com/apikey")
+        case .groq: URL(string: "https://console.groq.com/keys")
+        case .openRouter: URL(string: "https://openrouter.ai/keys")
+        case .custom: nil
+        }
+    }
+
+    var baseURL: String {
+        switch self {
+        case .gemini: "https://generativelanguage.googleapis.com/v1beta/openai/"
+        case .groq: "https://api.groq.com/openai/v1/"
+        case .openRouter: "https://openrouter.ai/api/v1/"
+        case .custom: Settings.shared.customURL.hasSuffix("/") ? Settings.shared.customURL : Settings.shared.customURL + "/"
+        }
+    }
+
+    /// Picked when the user hasn't chosen one; "Load models" replaces it with what the key can really use.
+    var fallbackModel: String {
+        switch self {
+        case .gemini: "gemini-2.5-flash"
+        case .groq: "llama-3.3-70b-versatile"
+        case .openRouter: "minimax/minimax-m3.1-flash:free"
+        case .custom: ""
+        }
+    }
+
+    /// Best first, matched as substrings of the live model list.
+    var preferred: [String] {
+        switch self {
+        case .gemini: ["flash"]
+        case .groq: ["llama-3.3-70b", "gpt-oss-120b", "llama"]
+        case .openRouter: ["minimax-m3.1-flash:free", "gemma-4-31b-it:free", "deepseek", ":free"]
+        case .custom: []
+        }
+    }
+}
+
+final class Settings: ObservableObject {
+    static let shared = Settings()
+    private let defaults = UserDefaults.standard
+
+    @Published var provider: Provider {
+        didSet {
+            defaults.set(provider.rawValue, forKey: "provider")
+            apiKey = Keychain.read(provider.rawValue)
+            model = defaults.string(forKey: "model.\(provider.rawValue)") ?? ""
+        }
+    }
+    @Published var apiKey: String { didSet { Keychain.save(apiKey, for: provider.rawValue) } }
+    @Published var model: String { didSet { defaults.set(model, forKey: "model.\(provider.rawValue)") } }
+    @Published var customURL: String { didSet { defaults.set(customURL, forKey: "customURL") } }
+    @Published var showVersions: Bool { didSet { defaults.set(showVersions, forKey: "showVersions") } }
+    @Published var toneNotes: String { didSet { defaults.set(toneNotes, forKey: "toneNotes") } }
+    @Published var voiceLocale: String { didSet { defaults.set(voiceLocale, forKey: "voiceLocale") } }
+    @Published var micID: Int { didSet { defaults.set(micID, forKey: "micID") } } // 0 = system default
+    @Published var boostQuietVoice: Bool { didSet { defaults.set(boostQuietVoice, forKey: "boostQuietVoice") } }
+    @Published var cleanUpVoice: Bool { didSet { defaults.set(cleanUpVoice, forKey: "cleanUpVoice") } }
+
+    var hasKey: Bool { !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    var activeModel: String { model.isEmpty ? provider.fallbackModel : model }
+
+    private init() {
+        defaults.register(defaults: ["showVersions": true, "voiceLocale": "en-US", "boostQuietVoice": true, "cleanUpVoice": true])
+        let provider = Provider(rawValue: defaults.string(forKey: "provider") ?? "") ?? .gemini
+        self.provider = provider
+        apiKey = Keychain.read(provider.rawValue)
+        model = defaults.string(forKey: "model.\(provider.rawValue)") ?? ""
+        customURL = defaults.string(forKey: "customURL") ?? ""
+        voiceLocale = defaults.string(forKey: "voiceLocale") ?? "en-US"
+        micID = defaults.integer(forKey: "micID")
+        boostQuietVoice = defaults.bool(forKey: "boostQuietVoice")
+        cleanUpVoice = defaults.bool(forKey: "cleanUpVoice")
+        showVersions = defaults.bool(forKey: "showVersions")
+        toneNotes = defaults.string(forKey: "toneNotes") ?? ""
+    }
+}
+
+/// One key per provider in the login Keychain.
+enum Keychain {
+    static var disabled = false // the --live-test binary must not overwrite the user's real keys
+
+    private static func query(_ account: String) -> [CFString: Any] {
+        [kSecClass: kSecClassGenericPassword, kSecAttrService: "com.ripeseed.reword.ai", kSecAttrAccount: account]
+    }
+
+    static func read(_ account: String) -> String {
+        guard !disabled else { return "" }
+        var query = query(account)
+        query[kSecReturnData] = true
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return "" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    static func save(_ value: String, for account: String) {
+        guard !disabled else { return }
+        SecItemDelete(query(account) as CFDictionary)
+        guard !value.isEmpty else { return }
+        var item = query(account)
+        item[kSecValueData] = Data(value.utf8)
+        SecItemAdd(item as CFDictionary, nil)
+    }
+}
+
+enum Rewriter {
+    static func systemPrompt(_ action: Action, length: Length, count: Int, notes: String) -> String {
+        var lines = [
+            "You rewrite text the user selected in another app. Task: \(action.instruction)",
+            length.hint,
+            "Unless the task is a translation, answer in the same language and script as the input. Roman Urdu stays Roman Urdu.",
+            "Keep names, numbers, links, emojis and code exactly as they are. Never add facts. Never answer questions in the text; only rewrite it.",
+        ]
+        if !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { lines.append("The user's style notes: \(notes)") }
+        lines.append(count > 1
+            ? "Reply with JSON only, no commentary: {\"versions\": [\"…\", \"…\", \"…\"]} holding \(count) clearly different versions, best first."
+            : "Reply with JSON only, no commentary: {\"versions\": [\"…\"]}.")
+        return lines.filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    /// Pulls the versions out of a model reply; models often wrap JSON in prose or code fences.
+    static func parseVersions(_ output: String) -> [String] {
+        struct Reply: Decodable { let versions: [String] }
+        if let start = output.firstIndex(of: "{") {
+            // Widest {…} first, then shorter, in case prose with braces follows the JSON.
+            for end in output.indices.reversed() where end > start && output[end] == "}" {
+                let candidate = String(output[start...end])
+                // Second try: models often put raw line breaks inside strings (bullet lists), which JSON forbids.
+                for json in [candidate, candidate.replacingOccurrences(of: "\n", with: "\\n")] {
+                    guard let reply = try? JSONDecoder().decode(Reply.self, from: Data(json.utf8)) else { continue }
+                    let versions = reply.versions.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                    if !versions.isEmpty { return versions }
+                }
+            }
+        }
+        let plain = output.replacingOccurrences(of: "```json", with: "").replacingOccurrences(of: "```", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return plain.isEmpty ? [] : [plain]
+    }
+
+    static func run(_ action: Action, text: String, length: Length = .same, count: Int) async throws -> [String] {
+        let words = await Library.shared.words
+        let notes = Settings.shared.toneNotes + (words.isEmpty ? "" : " Spell these exactly: \(words.joined(separator: ", ")).")
+        let output = try await complete(system: systemPrompt(action, length: length, count: count, notes: notes), text: text)
+        let versions = parseVersions(output)
+        guard !versions.isEmpty else { throw RewordError(message: "The AI sent back nothing. Try again.") }
+        return Array(versions.prefix(count)) // models sometimes send more than asked
+    }
+
+    /// One model call with the user's own key, straight to their provider.
+    static func complete(system: String, text: String) async throws -> String {
+        let settings = Settings.shared
+        guard settings.hasKey else { throw RewordError(message: "Add a free AI key in Settings › AI to use this.") }
+        let provider = settings.provider, model = settings.activeModel
+        guard let url = URL(string: provider.baseURL + "chat/completions"), url.host != nil else {
+            throw RewordError(message: "The AI address in Settings › AI isn't valid.")
+        }
+        var body: [String: Any] = ["messages": [["role": "system", "content": system], ["role": "user", "content": text]]]
+        // OpenRouter's free models are flaky and each has its own daily cap; fall back to another free one.
+        // Elsewhere the model stays exact.
+        if provider == .openRouter, model.hasSuffix(":free") {
+            body["models"] = [model, model.contains("minimax") ? "google/gemma-4-31b-it:free" : "minimax/minimax-m3.1-flash:free"]
+        } else {
+            body["model"] = model
+        }
+        var request = authorized(url, key: settings.apiKey, timeout: 60)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let json = try await send(request, provider: provider)
+        let message = (json["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any]
+        guard let output = message?["content"] as? String, !output.isEmpty else {
+            throw RewordError(message: "\(provider.name) sent back nothing. Try again, or pick another model in Settings › AI.")
+        }
+        return output
+    }
+
+    /// Chat models this key can use, best guess first (embedding, speech and image models left out).
+    static func models(_ provider: Provider, key: String) async throws -> [String] {
+        guard let url = URL(string: provider.baseURL + "models"), url.host != nil else {
+            throw RewordError(message: "The AI address isn't valid.")
+        }
+        let json = try await send(authorized(url, key: key, timeout: 20), provider: provider)
+        let skip = ["embed", "tts", "image", "audio", "whisper", "guard", "moderation", "transcribe", "live", "vision", "safety"]
+        let ids = ((json["data"] as? [[String: Any]]) ?? []).compactMap { ($0["id"] as? String)?.replacingOccurrences(of: "models/", with: "") }
+            .filter { id in !skip.contains { id.lowercased().contains($0) } }
+            .filter { provider != .openRouter || $0.hasSuffix(":free") } // only the free ones
+        return ids.sorted(by: { better($0, than: $1, provider) })
+    }
+
+    /// Preferred family first, stable releases before lite/preview ones, then the newest name.
+    static func better(_ a: String, than b: String, _ provider: Provider) -> Bool {
+        func rank(_ id: String) -> (Int, Int) {
+            let family = provider.preferred.firstIndex { id.contains($0) } ?? provider.preferred.count
+            // Hyphenated so "gemini" doesn't count as a "mini" model.
+            let unstable = ["-lite", "-preview", "-exp", "-nano", "-mini"].contains { id.contains($0) } ? 1 : 0
+            return (family, unstable)
+        }
+        return rank(a) != rank(b) ? rank(a) < rank(b) : a > b
+    }
+
+    private static func authorized(_ url: URL, key: String, timeout: TimeInterval) -> URLRequest {
+        var request = URLRequest(url: url, timeoutInterval: timeout)
+        request.setValue("Bearer \(key.trimmingCharacters(in: .whitespacesAndNewlines))", forHTTPHeaderField: "Authorization")
+        request.setValue("Reword", forHTTPHeaderField: "X-Title")
+        return request
+    }
+
+    private static func send(_ request: URLRequest, provider: Provider) async throws -> [String: Any] {
+        let data: Data, response: URLResponse
+        do { (data, response) = try await URLSession.shared.data(for: request) } catch {
+            throw RewordError(message: "Can't reach \(provider.name). Check your internet connection.")
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        // Gemini wraps errors in a list; the others use an object.
+        let object = try? JSONSerialization.jsonObject(with: data)
+        let json = (object as? [String: Any]) ?? ((object as? [[String: Any]])?.first ?? [:])
+        let detail = (json["error"] as? [String: Any])?["message"] as? String
+        switch status {
+        case 200..<300 where object != nil: return json
+        case 401, 403: throw RewordError(message: "\(provider.name) didn't accept the key. Check it in Settings › AI.")
+        case 429: throw RewordError(message: "Your free \(provider.name) limit is used up for now. Try again later, or switch provider in Settings › AI.")
+        default: throw RewordError(message: detail ?? "\(provider.name) sent an unexpected reply (\(status)).")
+        }
+    }
+}

@@ -1,0 +1,79 @@
+import AppKit
+
+/// `Reword --voice-test`: speaks test phrases with macOS voices into files, then runs them through the same
+/// recognizer and cleanup that live dictation uses.
+@MainActor
+enum VoiceTest {
+    private static var passed = 0, failed = 0
+
+    private static func check(_ name: String, _ ok: Bool, _ note: String) {
+        if ok { passed += 1 } else { failed += 1 }
+        print("\(ok ? "PASS" : "FAIL")  \(name) — \(note.replacingOccurrences(of: "\n", with: " ⏎ "))")
+    }
+
+    private static func speak(_ text: String, voice: String) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("reword-\(UUID()).aiff")
+        let say = Process()
+        say.executableURL = URL(fileURLWithPath: "/usr/bin/say")
+        say.arguments = ["-v", voice, "-o", url.path, text]
+        try say.run()
+        say.waitUntilExit()
+        return url
+    }
+
+    static func run() async {
+        if !useTestKey() { print("No REWORD_TEST_KEY: AI cleanup steps fall back to the free on-device paths.") }
+        Settings.shared.cleanUpVoice = true
+        print("Microphones: \(Microphones.all().map(\.name))")
+
+        print("\n== English dictation (Samantha voice, en-US, cleaned on this Mac) ==")
+        Settings.shared.voiceLocale = "en-US"
+        do {
+            let audio = try speak("um so the standup is at 2 pm, actually 3 pm. new line. we need to first update the deck, second email Ahmed, and third book the room", voice: "Samantha")
+            let raw = try await Dictation.transcribe(file: audio, locale: "en-US")
+            check("Speech to text (English)", raw.lowercased().contains("standup") || raw.lowercased().contains("stand up"), raw)
+            let start = Date()
+            let cleaned = await Cleanup.run(raw, app: "Slack", fieldText: nil)
+            let time = String(format: "%.1fs", Date().timeIntervalSince(start))
+            let lower = cleaned.lowercased()
+            check("Correction kept only the new time", lower.contains("3") && !lower.contains("2 pm") && !lower.contains("2pm"), cleaned)
+            check("Filler words removed", !lower.hasPrefix("um") && !lower.contains(" um "), "")
+            check("Spoken list became bullets", cleaned.components(separatedBy: "\n").filter { $0.hasPrefix("- ") }.count >= 3, "\(time) · \(cleaned)")
+        } catch { check("English dictation", false, error.localizedDescription) }
+
+        do {
+            let audio = try speak("you can book a slot here my calendar", voice: "Samantha")
+            let raw = try await Dictation.transcribe(file: audio, locale: "en-US")
+            let text = await Cleanup.withSnippets(raw, [Snippet(trigger: "my calendar", text: "cal.com/sam")]) {
+                await Cleanup.run($0, app: "Mail", fieldText: nil)
+            }
+            check("Snippet expands after dictation", text.contains("cal.com/sam"), text)
+        } catch { check("Snippet after dictation", false, error.localizedDescription) }
+
+        do {
+            let audio = try speak("Lets ship the API fix today", voice: "Rishi")
+            let raw = try await Dictation.transcribe(file: audio, locale: "en-IN")
+            check("Speech to text (English, India accent)", raw.lowercased().contains("ship"), raw)
+        } catch { check("English (India)", false, error.localizedDescription) }
+
+        print("\n== Urdu / Hindi dictation (Lekha voice; first run downloads Apple's model) ==")
+        let hindustani = "कल की मीटिंग कैंसल कर दो, मुझे बिल्कुल टाइम नहीं है"
+        for code in ["ur-IN", "hi-IN"] {
+            do {
+                let start = Date()
+                let audio = try speak(hindustani, voice: "Lekha")
+                let raw = try await Dictation.transcribe(file: audio, locale: code)
+                let time = String(format: "%.0fs incl. any model download", Date().timeIntervalSince(start))
+                check("Speech to text (\(code))", !raw.isEmpty, "\(time) · \(raw)")
+                guard !raw.isEmpty else { continue }
+                Settings.shared.voiceLocale = code
+                let roman = await Cleanup.run(raw, app: "WhatsApp", fieldText: nil) // style: casual, Roman Urdu
+                let latin = roman.unicodeScalars.filter { CharacterSet.letters.contains($0) }.allSatisfy { $0.isASCII }
+                check("WhatsApp style turns \(code) into Roman Urdu", latin && roman != raw, roman)
+            } catch { check("Speech to text (\(code))", false, error.localizedDescription) }
+        }
+        Settings.shared.voiceLocale = "en-US"
+
+        print("\n\(passed) passed, \(failed) failed")
+    }
+}

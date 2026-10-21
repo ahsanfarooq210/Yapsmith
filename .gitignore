@@ -1,0 +1,14 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Dependencies and builds
+node_modules/
+dist/
+.build/
+build/
+*.dmg
+
+# macOS
+.DS_Store
