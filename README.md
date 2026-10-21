@@ -16,6 +16,8 @@ Speech is turned into text on your Mac. Rewriting uses your own free AI key. No 
 - macOS 26 (Tahoe) or later
 - A Mac with Apple silicon (M1 or newer)
 
+**New to this?** Follow the [step-by-step install guide](https://noorxhk.github.io/reword/), with pictures.
+
 ## Quick install
 
 Paste this in Terminal. It installs the latest version into Applications and opens it:
