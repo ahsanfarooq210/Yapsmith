@@ -1,4 +1,6 @@
-# Reword
+<p align="center"><img src="mac/Assets/AppIcon-256.png" width="128" alt="Reword icon"></p>
+
+<h1 align="center">Reword</h1>
 
 **Talk or type in English, Urdu or Roman Urdu, and get clean, polished text in any Mac app.**
 

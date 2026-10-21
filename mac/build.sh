@@ -11,6 +11,8 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 cp .build/release/Reword "$APP/Contents/MacOS/Reword"
 cp Info.plist "$APP/Contents/Info.plist"
+mkdir -p "$APP/Contents/Resources"
+cp Assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 # A stable signing identity keeps the Accessibility permission across rebuilds; ad-hoc signing ("-") loses it every time.
 # Create "Reword Dev" once in Keychain Access (see README). shortcut: swap for a Developer ID before shipping to others.
 IDENTITY="-"
@@ -20,13 +22,15 @@ echo "Signed with: $IDENTITY"
 
 echo "Built $APP"
 
-# ./build.sh dmg → build/Reword-<version>.dmg with an Applications shortcut, ready for a GitHub release.
+# ./build.sh dmg → build/Reword-<version>.dmg: app on the left, arrow, Applications on the right.
+# dmgbuild writes the Finder layout itself, so no Finder automation permission is needed.
 if [ "${1:-}" = "dmg" ]; then
   VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Info.plist)
-  STAGE=$(mktemp -d)
-  cp -R "$APP" "$STAGE/"
-  ln -s /Applications "$STAGE/Applications"
-  hdiutil create -quiet -volname Reword -srcfolder "$STAGE" -ov -format UDZO "build/Reword-$VERSION.dmg"
-  rm -rf "$STAGE"
+  if [ ! -x .build/dmgenv/bin/dmgbuild ]; then
+    python3 -m venv .build/dmgenv
+    .build/dmgenv/bin/pip install -q dmgbuild==1.6.5 # last release for the macOS system Python 3.9
+  fi
+  rm -f "build/Reword-$VERSION.dmg"
+  .build/dmgenv/bin/dmgbuild -s Assets/dmg-settings.py -D app="$APP" Reword "build/Reword-$VERSION.dmg"
   echo "Built build/Reword-$VERSION.dmg"
 fi

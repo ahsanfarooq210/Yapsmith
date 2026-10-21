@@ -144,7 +144,9 @@ final class Settings: ObservableObject {
 
 /// One key per provider in the login Keychain.
 enum Keychain {
-    static var disabled = false // the --live-test binary must not overwrite the user's real keys
+    // Dev runs (--live-test, --voice-test, --snapshot…) never touch the user's keys, not even to read:
+    // a read from a differently signed binary makes macOS ask for the login password.
+    static var disabled = CommandLine.arguments.dropFirst().contains { $0.hasPrefix("--") }
 
     private static func query(_ account: String) -> [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: "com.ripeseed.reword.ai", kSecAttrAccount: account]
