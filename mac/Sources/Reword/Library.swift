@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Security
 import ServiceManagement
 
 struct Snippet: Codable, Identifiable, Hashable {
@@ -114,12 +115,18 @@ enum LoginItem {
     }
 }
 
-/// New versions are published as GitHub releases (the DMG is attached there); no server of ours involved.
+struct Release {
+    let version: String
+    let page: URL
+    let dmg: URL?
+}
+
+/// New versions are GitHub releases with the DMG attached; no server of ours involved.
 enum Updates {
     static let repo = "noorxhk/reword"
 
     /// The latest release if it's newer than this build; nil when up to date or offline.
-    static func newer() async -> (version: String, page: URL)? {
+    static func newer() async -> Release? {
         guard let url = URL(string: "https://api.github.com/repos/\(repo)/releases/latest"),
               let (data, _) = try? await URLSession.shared.data(from: url),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -127,6 +134,74 @@ enum Updates {
               let page = (json["html_url"] as? String).flatMap(URL.init(string:)) else { return nil }
         let latest = tag.trimmingCharacters(in: CharacterSet(charactersIn: "v"))
         let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
-        return latest.compare(current, options: .numeric) == .orderedDescending ? (latest, page) : nil
+        guard latest.compare(current, options: .numeric) == .orderedDescending else { return nil }
+        let dmg = (json["assets"] as? [[String: Any]])?
+            .compactMap { $0["browser_download_url"] as? String }.first { $0.hasSuffix(".dmg") }.flatMap(URL.init(string:))
+        return Release(version: latest, page: page, dmg: dmg)
+    }
+
+    /// One click: download, swap the app in place, relaunch. Downloads made by the app aren't quarantined,
+    /// so there's no "Open Anyway" for updates. Anything that goes wrong falls back to the release page.
+    @MainActor
+    static func install(_ release: Release) async {
+        guard let dmg = release.dmg else { NSWorkspace.shared.open(release.page); return }
+        HUD.show("Downloading Reword \(release.version)…", .progress)
+        do {
+            let (file, _) = try await URLSession.shared.download(from: dmg)
+            HUD.show("Installing…", .progress)
+            let app = Bundle.main.bundleURL
+            try await Task.detached { try replace(app, withAppIn: file) }.value
+            relaunch(app)
+        } catch {
+            HUD.show(error.localizedDescription, .error)
+            NSWorkspace.shared.open(release.page)
+        }
+    }
+
+    /// Mounts the DMG and replaces `installed` with the Reword.app inside, if it's signed like `installed`.
+    nonisolated static func replace(_ installed: URL, withAppIn dmg: URL) throws {
+        let mount = FileManager.default.temporaryDirectory.appendingPathComponent("reword-update-\(UUID())")
+        try run("/usr/bin/hdiutil", ["attach", "-quiet", "-nobrowse", "-readonly", "-mountpoint", mount.path, dmg.path])
+        defer { try? run("/usr/bin/hdiutil", ["detach", "-quiet", "-force", mount.path]) }
+        let new = mount.appendingPathComponent("Reword.app")
+        try requireSameSigner(new, as: installed)
+        // Stage next to the installed copy so the swap is a same-volume rename.
+        let staged = installed.deletingLastPathComponent().appendingPathComponent(".Reword-update-\(UUID()).app")
+        do {
+            try FileManager.default.copyItem(at: new, to: staged)
+            _ = try FileManager.default.replaceItemAt(installed, withItemAt: staged)
+        } catch {
+            try? FileManager.default.removeItem(at: staged)
+            throw RewordError(message: "Couldn't replace Reword in \(installed.deletingLastPathComponent().path). Install the update from the release page.")
+        }
+    }
+
+    /// Only builds signed with the same certificate as the installed app may replace it.
+    nonisolated static func requireSameSigner(_ new: URL, as installed: URL) throws {
+        var installedCode: SecStaticCode?, requirement: SecRequirement?, newCode: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(installed as CFURL, [], &installedCode) == errSecSuccess, let installedCode,
+              SecCodeCopyDesignatedRequirement(installedCode, [], &requirement) == errSecSuccess, let requirement,
+              SecStaticCodeCreateWithPath(new as CFURL, [], &newCode) == errSecSuccess, let newCode,
+              SecStaticCodeCheckValidity(newCode, [], requirement) == errSecSuccess else {
+            throw RewordError(message: "This update isn't signed like your Reword, so it wasn't installed. Get it from the release page.")
+        }
+    }
+
+    @MainActor
+    private static func relaunch(_ app: URL) {
+        let opener = Process()
+        opener.executableURL = URL(fileURLWithPath: "/bin/sh")
+        opener.arguments = ["-c", "sleep 1; /usr/bin/open \"$0\"", app.path] // outlives us, then opens the new copy
+        try? opener.run()
+        NSApp.terminate(nil)
+    }
+
+    nonisolated private static func run(_ tool: String, _ arguments: [String]) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: tool)
+        process.arguments = arguments
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { throw RewordError(message: "Couldn't open the update (\(tool) failed).") }
     }
 }

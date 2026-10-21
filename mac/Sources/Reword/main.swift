@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var usageItem: NSMenuItem!
     private var homeWindow: NSWindow?
     private var actionItems: [NSMenuItem] = []
+    private var update: Release?
     private let palette = Palette.shared
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -45,8 +46,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
         Task {
             guard let update = await Updates.newer() else { return }
-            let entry = NSMenuItem(title: "Update available: v\(update.version)…", action: #selector(openUpdate(_:)), keyEquivalent: "")
-            entry.representedObject = update.page
+            self.update = update
+            let entry = NSMenuItem(title: "Install update: v\(update.version)", action: #selector(installUpdate), keyEquivalent: "")
             entry.target = self
             menu.insertItem(entry, at: 1)
         }
@@ -89,8 +90,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
     }
 
-    @objc private func openUpdate(_ sender: NSMenuItem) {
-        if let page = sender.representedObject as? URL { NSWorkspace.shared.open(page) }
+    @objc private func installUpdate() {
+        guard let update else { return }
+        Task { await Updates.install(update) }
     }
 
     @objc private func openHome() { showHome(.home) }
@@ -415,6 +417,17 @@ if let index = CommandLine.arguments.firstIndex(of: "--transcribe"), index + 2 <
         exit(0)
     }
     RunLoop.main.run()
+}
+
+/// Dev tool: `Reword --test-update <dmg> <installed app>` runs the updater's swap on a copy, without relaunching.
+if let index = CommandLine.arguments.firstIndex(of: "--test-update"), index + 2 < CommandLine.arguments.count {
+    do {
+        try Updates.replace(URL(fileURLWithPath: CommandLine.arguments[index + 2]), withAppIn: URL(fileURLWithPath: CommandLine.arguments[index + 1]))
+        print("update installed")
+    } catch {
+        print("update refused: \(error.localizedDescription)")
+    }
+    exit(0)
 }
 
 if CommandLine.arguments.contains("--voice-test") {

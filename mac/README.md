@@ -18,4 +18,4 @@ REWORD_TEST_KEY=… .build/release/Reword --voice-test   # dictation with macOS 
 
 `REWORD_TEST_PROVIDER` (`gemini`, `groq`, `openRouter`) and `REWORD_TEST_MODEL` choose the service. Tests never touch the Keychain.
 
-To release: bump `CFBundleShortVersionString` and `CFBundleVersion` in `Info.plist`, commit, then run `./release.sh`. It builds the DMG, tags, pushes and publishes the GitHub release (needs `gh auth login` once). Installed apps show "Update available" in the menu.
+To release: bump `CFBundleShortVersionString` and `CFBundleVersion` in `Info.plist`, commit, then run `./release.sh`. It builds the DMG, tags, pushes and publishes the GitHub release (needs `gh auth login` once). Installed apps show "Install update" in the menu and update themselves in one click.
