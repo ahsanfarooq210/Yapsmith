@@ -35,7 +35,7 @@ enum Microphones {
 final class Dictation {
     static let shared = Dictation()
     enum Mode { case dictate, command }
-    static let languages = [("en-US", "English"), ("en-IN", "English (India)"), ("ur-IN", "Urdu"), ("hi-IN", "Hindi")]
+    static let languages = [("en-US", "English"), ("en-IN", "English (India)"), ("ur-IN", "Urdu + English"), ("hi-IN", "Hindi")]
 
     private(set) var isActive = false
     private var mode = Mode.dictate
@@ -125,7 +125,13 @@ final class Dictation {
         if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
             let name = Self.languages.first { $0.0 == code }?.1 ?? code
             HUD.show("Downloading the \(name) speech model, one time…", .progress)
-            try await request.downloadAndInstall()
+            Log.add("Downloading speech model: \(code)")
+            do { try await request.downloadAndInstall() } catch {
+                HUD.show("Couldn't download the \(name) speech model. Check your internet connection.", .error)
+                throw error
+            }
+            // A progress pill stays up until replaced; at launch nothing else would replace it.
+            HUD.show("\(name) speech model is ready", .done)
         }
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
             throw RewordError(message: "Speech recognition isn't available on this Mac.")

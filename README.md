@@ -78,7 +78,7 @@ You can change the shortcuts in **Settings › Hotkeys**.
 |---|---|
 | Shortcuts do nothing | Check **Settings › Permission**. After an update, remove Reword from **Privacy & Security › Accessibility** and add it again. |
 | fn opens the emoji picker | **System Settings › Keyboard › "Press 🌐 key to" › Do Nothing** |
-| Urdu comes out wrong | **Settings › Voice › I speak › Urdu** |
+| Urdu or mixed Urdu/English comes out wrong | **Settings › Voice › I speak › Urdu + English** (it understands English too) |
 | "…needs a free AI key" | Add a key in **Settings › AI** |
 | "limit is used up" | Wait a while, or choose another service in **Settings › AI** |
 | A name keeps coming out wrong | Add it to **Dictionary** |

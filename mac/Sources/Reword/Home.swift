@@ -229,13 +229,61 @@ struct HomeView: View {
     }
 }
 
+/// Word-level changes between what was said and what was typed. Case and punctuation don't count as changes.
+enum WordDiff {
+    enum Change { case same, removed, added }
+
+    static func diff(_ old: String, _ new: String) -> [(word: String, change: Change)] {
+        let a = old.split(whereSeparator: \.isWhitespace).map(String.init)
+        let b = new.split(whereSeparator: \.isWhitespace).map(String.init)
+        let ka = a.map { $0.lowercased().filter { $0.isLetter || $0.isNumber } }
+        let kb = b.map { $0.lowercased().filter { $0.isLetter || $0.isNumber } }
+        // Longest common subsequence, filled from the end so the walk below can go forwards.
+        var common = Array(repeating: Array(repeating: 0, count: kb.count + 1), count: ka.count + 1)
+        for i in ka.indices.reversed() {
+            for j in kb.indices.reversed() {
+                common[i][j] = ka[i] == kb[j] ? common[i + 1][j + 1] + 1 : max(common[i + 1][j], common[i][j + 1])
+            }
+        }
+        var parts: [(word: String, change: Change)] = []
+        var i = 0, j = 0
+        while i < a.count || j < b.count {
+            if i < a.count, j < b.count, ka[i] == kb[j] {
+                parts.append((b[j], .same)); i += 1; j += 1
+            } else if i < a.count, j == b.count || common[i + 1][j] >= common[i][j + 1] {
+                parts.append((a[i], .removed)); i += 1 // removed before added reads as "~~Ali~~ Sara"
+            } else {
+                parts.append((b[j], .added)); j += 1
+            }
+        }
+        return parts
+    }
+}
+
 private struct HistoryRow: View {
     let entry: HistoryEntry
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(entry.original).strikethrough().foregroundStyle(.secondary).lineLimit(1)
-            Text(entry.result).lineLimit(3)
+            let parts = WordDiff.diff(entry.original, entry.result)
+            let kept = parts.filter { $0.change == .same }.count
+            if parts.allSatisfy({ $0.change == .same }) {
+                Text(entry.result).lineLimit(3) // typed as said: nothing to strike out
+            } else if kept * 2 >= entry.original.split(whereSeparator: \.isWhitespace).count {
+                // Mostly the same: mark just the words that were cut or added.
+                parts.enumerated().reduce(Text("")) { text, item in
+                    let word = Text((item.offset == 0 ? "" : " ") + item.element.word)
+                    switch item.element.change {
+                    case .same: return text + word
+                    case .removed: return text + word.strikethrough().foregroundStyle(.secondary)
+                    case .added: return text + word.foregroundStyle(Color.accentColor)
+                    }
+                }
+                .lineLimit(4)
+            } else {
+                Text(entry.original).strikethrough().foregroundStyle(.secondary).lineLimit(1)
+                Text(entry.result).lineLimit(3)
+            }
             Text("\(entry.app) · \(entry.action) · \(entry.date.formatted(.relative(presentation: .named)))")
                 .font(.caption).foregroundStyle(.tertiary)
         }

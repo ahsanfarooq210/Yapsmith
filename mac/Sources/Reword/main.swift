@@ -396,6 +396,9 @@ enum SelfTest {
         precondition(DictionaryLearning.correction(pasted: said, before: "", after: "Meeting with Ahmad tomorrow and Sara") == nil, "more typed")
         precondition(DictionaryLearning.correction(pasted: said, before: "", after: "Meeting with Bilal tomorrow") == nil, "a different name")
         precondition(DictionaryLearning.distance("kitten", "sitting") == 3 && DictionaryLearning.distance("", "abc") == 3)
+        precondition(WordDiff.diff("hello there", "Hello there.").allSatisfy { $0.change == .same }, "case and punctuation aren't changes")
+        precondition(WordDiff.diff("kal 5 baje", "Kal 6 baje.").map(\.change) == [.same, .removed, .added, .same])
+        precondition(WordDiff.diff("", "hi").map(\.change) == [.added] && WordDiff.diff("hi", "").map(\.change) == [.removed])
         print("self-test passed")
     }
 }
