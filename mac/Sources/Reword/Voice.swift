@@ -104,6 +104,7 @@ final class Dictation {
             try await startRecognizer()
             startedAt = Date()
             let language = Self.languages.first { $0.0 == Settings.shared.voiceLocale }?.1 ?? Settings.shared.voiceLocale
+            Log.add("Listening: \(mode), \(Settings.shared.voiceLocale), in \(app)")
             HUD.show(mode == .command ? "Say what to change (\(language))… release fn" : "Listening in \(language)… release fn", .listening)
         } catch {
             stopAudio()
@@ -213,12 +214,14 @@ final class Dictation {
     }
 
     private func finish(_ raw: String, mode: Mode, app: String, fieldText: String?, selection: String?, seconds: Double) async {
+        Log.add(String(format: "Heard (%.1fs): %@", seconds, raw))
         guard !raw.isEmpty else { return HUD.show("Didn't catch that. Try again.", .error) }
         switch mode {
         case .dictate:
             let text = await Cleanup.withSnippets(raw, Library.shared.snippets) { await Cleanup.run($0, app: app, fieldText: fieldText) }
             let before = FocusedField.current()?.text ?? ""
             await TextBridge.paste(text)
+            Log.add("Typed: \(text)")
             History.shared.add(action: "Dictation", app: app, original: raw, result: text, kind: "voice", seconds: seconds)
             HUD.show("Done · ⌘Z to undo", .done)
             Task { await DictionaryLearning.watch(pasted: text, before: before) }
@@ -281,17 +284,27 @@ enum Cleanup {
         let style = Library.shared.style(for: app)
         // With a key every dictation gets the AI pass, like Wispr Flow: fillers, stutters and take-backs hide in plain speech.
         // Without one, only the slow on-device model is left, so it runs just when the speech clearly needs it.
-        guard Settings.shared.hasKey || needsAI(raw, style: style, locale: Settings.shared.voiceLocale) else { return quick }
+        guard Settings.shared.hasKey || needsAI(raw, style: style, locale: Settings.shared.voiceLocale) else {
+            Log.add("Cleanup: no key and nothing to fix, typed as heard")
+            return quick
+        }
         let prompt = instructions(app: app, style: style, words: Library.shared.words, fieldText: fieldText, hasMarkers: raw.contains("[["))
         let speech = "<speech>\(raw)</speech>" // tags keep the model from mixing up the dictation and our rules
         // Cloud first: the on-device model is slower here and rewords more. It's the offline fallback for English.
         // A short timeout: past it, typing the plain transcript now beats waiting on a slow free model.
-        if let output = try? await Rewriter.complete(system: prompt, text: speech, timeout: 10), let text = tidy(output, raw: raw) { return text }
+        do {
+            let output = try await Rewriter.complete(system: prompt, text: speech, timeout: 10)
+            if let text = tidy(output, raw: raw) { return text }
+            Log.add("Cleanup reply dropped (empty or longer than what was said): \(output)")
+        } catch {
+            Log.add("Cleanup failed: \(error.localizedDescription)")
+        }
         let script = style?.script ?? .auto
         if Settings.shared.voiceLocale.hasPrefix("en"), script == .auto || script == .english, SystemLanguageModel.default.isAvailable,
            let output = try? await LanguageModelSession(instructions: prompt).respond(to: speech).content, let text = tidy(output, raw: raw) {
             return text
         }
+        Log.add("Cleanup: typed the plain transcript")
         return quick // the plain transcript beats losing what they said
     }
 

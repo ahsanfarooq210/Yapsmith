@@ -127,6 +127,7 @@ enum DictionaryLearning {
             if let now, now == previous, now != pastedState, let word = correction(pasted: pasted, before: before, after: now) {
                 if !Library.shared.words.contains(word) {
                     Library.shared.words.append(word)
+                    Log.add("Learned \"\(word)\" into the Dictionary")
                     HUD.show("Added “\(word)” to Dictionary", .done)
                 }
                 return
@@ -206,6 +207,7 @@ enum Updates {
             try await Task.detached { try replace(app, withAppIn: file) }.value
             relaunch(app)
         } catch {
+            Log.add("Update to \(release.version) failed: \(error.localizedDescription)")
             HUD.show(error.localizedDescription, .error)
             NSWorkspace.shared.open(release.page)
         }

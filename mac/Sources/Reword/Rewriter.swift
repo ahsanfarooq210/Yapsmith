@@ -117,6 +117,7 @@ final class Settings: ObservableObject {
     @Published var model: String { didSet { defaults.set(model, forKey: "model.\(provider.rawValue)") } }
     @Published var customURL: String { didSet { defaults.set(customURL, forKey: "customURL") } }
     @Published var showVersions: Bool { didSet { defaults.set(showVersions, forKey: "showVersions") } }
+    @Published var devMode: Bool { didSet { defaults.set(devMode, forKey: "devMode") } } // read by Log
     @Published var toneNotes: String { didSet { defaults.set(toneNotes, forKey: "toneNotes") } }
     @Published var voiceLocale: String { didSet { defaults.set(voiceLocale, forKey: "voiceLocale") } }
     @Published var micID: Int { didSet { defaults.set(micID, forKey: "micID") } } // 0 = system default
@@ -140,6 +141,7 @@ final class Settings: ObservableObject {
         boostQuietVoice = defaults.bool(forKey: "boostQuietVoice")
         cleanUpVoice = defaults.bool(forKey: "cleanUpVoice")
         showVersions = defaults.bool(forKey: "showVersions")
+        devMode = defaults.bool(forKey: "devMode")
         toneNotes = defaults.string(forKey: "toneNotes") ?? ""
     }
 }
@@ -240,6 +242,8 @@ enum Rewriter {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let json = try await send(request, provider: provider)
+        let usage = json["usage"] as? [String: Any]
+        Log.add("Model \(json["model"] ?? model), tokens in \(usage?["prompt_tokens"] ?? "?") out \(usage?["completion_tokens"] ?? "?")")
         let message = (json["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any]
         guard let output = message?["content"] as? String, !output.isEmpty else {
             throw RewordError(message: "\(provider.name) sent back nothing. Try again, or pick another model in Settings › AI.")
@@ -280,7 +284,9 @@ enum Rewriter {
 
     private static func send(_ request: URLRequest, provider: Provider) async throws -> [String: Any] {
         let data: Data, response: URLResponse
+        let start = Date(), path = request.url?.lastPathComponent ?? ""
         do { (data, response) = try await URLSession.shared.data(for: request) } catch {
+            Log.add("\(provider.name) \(path) failed: \(error.localizedDescription)")
             throw RewordError(message: "Can't reach \(provider.name). Check your internet connection.")
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -288,6 +294,7 @@ enum Rewriter {
         let object = try? JSONSerialization.jsonObject(with: data)
         let json = (object as? [String: Any]) ?? ((object as? [[String: Any]])?.first ?? [:])
         let detail = (json["error"] as? [String: Any])?["message"] as? String
+        Log.add("\(provider.name) \(path) → \(status) in \(Int(Date().timeIntervalSince(start) * 1000)) ms\(detail.map { ": \($0)" } ?? "")")
         switch status {
         case 200..<300 where object != nil: return json
         case 401, 403: throw RewordError(message: "\(provider.name) didn't accept the key. Check it in Settings › AI.")

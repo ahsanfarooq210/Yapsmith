@@ -86,6 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
 
     static func perform(_ id: String) async {
+        Log.add("Shortcut: \(id)")
         switch id {
         case "palette": await Palette.shared.open()
         case "rephrase": await Palette.shared.quick(Action.rewrite[0])
@@ -253,6 +254,23 @@ struct SettingsView: View {
                 LabeledContent("Dictate / hands-free / voice command", value: "hold fn / fn fn / fn + ⌃")
                 LabeledContent("Undo a rewrite", value: "⌘Z in the app")
             }
+
+            Section("Developer") {
+                Toggle("Developer mode: keep a log", isOn: $settings.devMode)
+                Text("The log shows what Reword heard, what it sent to the AI, what came back and how long each step took. Share it when something goes wrong. It includes what you dictate and rewrite, never your key.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if settings.devMode {
+                    HStack {
+                        Button("Copy log") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(Log.shareable(), forType: .string)
+                        }
+                        Button("Open log") { NSWorkspace.shared.open(Log.url) } // Console shows it live
+                        Button("Clear") { Log.clear() }
+                    }
+                }
+            }
+            .onChange(of: settings.devMode) { if settings.devMode { Log.add("Developer mode on · Reword \(Updates.version)") } }
         }
         .formStyle(.grouped)
 

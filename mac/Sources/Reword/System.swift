@@ -136,17 +136,30 @@ enum HUD {
     enum Style { case listening, progress, done, error }
     private static var panel: NSPanel?
     private static var hideTask: Task<Void, Never>?
+    private static var placing = false // our own setFrame, not the user dragging
+
+    /// Where the user dragged the pill: its bottom centre. Nil until they move it.
+    private static var savedSpot: NSPoint? {
+        get { UserDefaults.standard.string(forKey: "pillSpot").map(NSPointFromString) }
+        set { UserDefaults.standard.set(newValue.map(NSStringFromPoint), forKey: "pillSpot") }
+    }
 
     static func show(_ text: String, _ style: Style) {
+        if style == .error { Log.add("Error shown: \(text)") }
         hideTask?.cancel()
         let panel = panel ?? makePanel()
         self.panel = panel
-        let view = NSHostingView(rootView: Pill(text: text, style: style))
+        let view = DraggableHost(rootView: Pill(text: text, style: style))
         panel.contentView = view
         let size = view.fittingSize
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
-        if let frame = screen?.visibleFrame {
-            panel.setFrame(NSRect(x: frame.midX - size.width / 2, y: frame.minY + 60, width: size.width, height: size.height), display: true)
+        // The dragged spot wins while it's still on a connected screen; otherwise bottom centre of the screen in use.
+        let spot = savedSpot.flatMap { point in NSScreen.screens.contains { $0.frame.contains(point) } ? point : nil }
+            ?? screen.map { NSPoint(x: $0.visibleFrame.midX, y: $0.visibleFrame.minY + 60) }
+        if let spot {
+            placing = true
+            panel.setFrame(NSRect(x: spot.x - size.width / 2, y: spot.y, width: size.width, height: size.height), display: true)
+            placing = false
         }
         panel.orderFrontRegardless()
         guard style != .progress, style != .listening else { return }
@@ -167,9 +180,20 @@ enum HUD {
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = true
-        panel.ignoresMouseEvents = true
+        panel.isMovableByWindowBackground = true // drag it anywhere, like Wispr Flow's
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: panel, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                guard !placing else { return }
+                savedSpot = NSPoint(x: panel.frame.midX, y: panel.frame.minY)
+            }
+        }
         return panel
+    }
+
+    /// SwiftUI's host view doesn't let a click on it move the window; this one does.
+    private final class DraggableHost<Content: View>: NSHostingView<Content> {
+        override var mouseDownCanMoveWindow: Bool { true }
     }
 
     private struct Pill: View {
@@ -190,4 +214,39 @@ enum HUD {
             .fixedSize()
         }
     }
+}
+
+/// Developer mode's log: what Reword heard, sent, got back and how long it took, so a user can share it when
+/// something goes wrong. Off by default; never records the API key.
+enum Log {
+    static let url = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Logs/Reword/reword.log")
+    private static let queue = DispatchQueue(label: "reword.log")
+    static var isOn: Bool { UserDefaults.standard.bool(forKey: "devMode") }
+
+    static func add(_ message: String) {
+        guard isOn else { return }
+        let line = "\(Date().formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true, timeZone: .current))) \(message)\n"
+        queue.async {
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            // shortcut: starts over past 2 MB instead of rotating; plenty for sharing a recent problem.
+            if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 2_000_000 { try? FileManager.default.removeItem(at: url) }
+            if let handle = try? FileHandle(forWritingTo: url) {
+                handle.seekToEndOfFile()
+                handle.write(Data(line.utf8))
+                try? handle.close()
+            } else {
+                try? Data(line.utf8).write(to: url)
+            }
+        }
+    }
+
+    /// The log with a header that says which build and Mac it came from, ready to paste to a person or an AI.
+    static func shareable() -> String {
+        let text = queue.sync { (try? String(contentsOf: url, encoding: .utf8)) ?? "" }
+        let os = ProcessInfo.processInfo.operatingSystemVersionString
+        return "Reword \(Updates.version) · macOS \(os)\n\n" + text.split(separator: "\n").suffix(400).joined(separator: "\n")
+    }
+
+    static func clear() { queue.sync { try? FileManager.default.removeItem(at: url) } }
 }
