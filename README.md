@@ -45,8 +45,8 @@ Open **Settings › AI**, choose a service, click **Get a free key**, then paste
 
 | Service | Why pick it |
 |---|---|
-| Google Gemini | Strongest with Urdu |
-| Groq | Fastest replies |
+| Groq (default) | Fastest: about half a second per dictation |
+| Google Gemini | Strong with Urdu |
 | OpenRouter | Many free models |
 | Other | Any OpenAI-compatible API |
 

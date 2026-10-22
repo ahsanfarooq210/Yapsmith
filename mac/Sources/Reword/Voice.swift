@@ -35,7 +35,7 @@ enum Microphones {
 final class Dictation {
     static let shared = Dictation()
     enum Mode { case dictate, command }
-    static let languages = [("en-US", "English"), ("en-IN", "English (India)"), ("ur-IN", "Urdu + English"), ("hi-IN", "Hindi")]
+    static let languages = [("ur-IN", "Urdu + English"), ("en-US", "English"), ("en-IN", "English (India)"), ("hi-IN", "Hindi")]
 
     private(set) var isActive = false
     private var mode = Mode.dictate

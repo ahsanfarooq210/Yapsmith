@@ -41,7 +41,7 @@ struct RewordError: LocalizedError {
 
 /// AI services with a free key and an OpenAI-style API. The user brings their own key; Reword has no server.
 enum Provider: String, CaseIterable, Identifiable {
-    case gemini, groq, openRouter, custom
+    case groq, gemini, openRouter, custom
     var id: Self { self }
 
     var name: String {
@@ -130,13 +130,16 @@ final class Settings: ObservableObject {
     private static let retired: Set = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
 
     private init() {
-        defaults.register(defaults: ["showVersions": true, "voiceLocale": "en-US", "boostQuietVoice": true, "cleanUpVoice": true])
-        let provider = Provider(rawValue: defaults.string(forKey: "provider") ?? "") ?? .gemini
+        // Urdu + English by default: Apple's Urdu model hears English and mixed speech too; the English one mangles Urdu.
+        defaults.register(defaults: ["showVersions": true, "voiceLocale": "ur-IN", "boostQuietVoice": true, "cleanUpVoice": true])
+        // Groq is the fastest for dictation. Gemini was the default before, so a Gemini key saved then keeps Gemini.
+        let provider = Provider(rawValue: defaults.string(forKey: "provider") ?? "")
+            ?? (Keychain.read(Provider.gemini.rawValue).isEmpty ? .groq : .gemini)
         self.provider = provider
         apiKey = Keychain.read(provider.rawValue)
         model = defaults.string(forKey: "model.\(provider.rawValue)") ?? ""
         customURL = defaults.string(forKey: "customURL") ?? ""
-        voiceLocale = defaults.string(forKey: "voiceLocale") ?? "en-US"
+        voiceLocale = defaults.string(forKey: "voiceLocale") ?? "ur-IN"
         micID = defaults.integer(forKey: "micID")
         boostQuietVoice = defaults.bool(forKey: "boostQuietVoice")
         cleanUpVoice = defaults.bool(forKey: "cleanUpVoice")

@@ -56,8 +56,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             menu.insertItem(entry, at: 1)
         }
 
-        // First launch: ask for Accessibility, and show where to add a free AI key.
-        showHome(TextBridge.isTrusted(prompt: true) && Settings.shared.hasKey ? .home : .settings)
+        // First launch, or something still missing: the guide walks through each step.
+        showHome(TextBridge.isTrusted(prompt: false) && Settings.shared.hasKey ? .home : .start)
     }
 
     /// Opening the app again from Finder, Spotlight or the Dock brings the window back.

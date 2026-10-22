@@ -56,9 +56,9 @@ final class History: ObservableObject {
 }
 
 enum HomeTab: String, CaseIterable, Identifiable {
-    case home = "Home", history = "History", dictionary = "Dictionary", snippets = "Snippets", styles = "App styles", settings = "Settings"
+    case start = "Get started", home = "Home", history = "History", dictionary = "Dictionary", snippets = "Snippets", styles = "App styles", settings = "Settings"
     var id: Self { self }
-    var symbol: String { ["house", "clock.arrow.circlepath", "character.book.closed", "text.badge.plus", "app.badge", "gearshape"][Self.allCases.firstIndex(of: self)!] }
+    var symbol: String { ["checklist", "house", "clock.arrow.circlepath", "character.book.closed", "text.badge.plus", "app.badge", "gearshape"][Self.allCases.firstIndex(of: self)!] }
 }
 
 @MainActor
@@ -94,6 +94,7 @@ struct HomeView: View {
             Divider().ignoresSafeArea()
             Group {
                 switch nav.tab ?? .home {
+                case .start: GetStartedView(settings: settings, nav: nav)
                 case .home: dashboard
                 case .history: historyList
                 case .dictionary: DictionaryView(library: .shared)
