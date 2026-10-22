@@ -87,7 +87,8 @@ final class Library: ObservableObject {
 
 /// Reads the focused text field through Accessibility, so voice cleanup knows what's already typed.
 enum FocusedField {
-    static func textBeforeCursor(limit: Int = 400) -> String? {
+    /// The focused text field and its whole text.
+    static func current() -> (field: AXUIElement, text: String)? {
         let system = AXUIElementCreateSystemWide()
         var focused: CFTypeRef?
         guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
@@ -95,7 +96,12 @@ enum FocusedField {
         let field = element as! AXUIElement
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(field, kAXValueAttribute as CFString, &value) == .success,
-              let text = value as? String, !text.isEmpty else { return nil }
+              let text = value as? String else { return nil }
+        return (field, text)
+    }
+
+    static func textBeforeCursor(limit: Int = 400) -> String? {
+        guard let (field, text) = current(), !text.isEmpty else { return nil }
         var rangeValue: CFTypeRef?
         var range = CFRange(location: text.utf16.count, length: 0)
         if AXUIElementCopyAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, &rangeValue) == .success,
@@ -104,6 +110,53 @@ enum FocusedField {
         }
         let cursor = String.Index(utf16Offset: min(range.location, text.utf16.count), in: text)
         return String(text[..<cursor].suffix(limit))
+    }
+}
+
+/// Learns names the user fixes by hand: dictate "Ahmed", retype it as "Ahmad", and "Ahmad" joins the Dictionary.
+@MainActor
+enum DictionaryLearning {
+    /// Watches the field for 30 seconds after a dictation is pasted. `before` is the field's text just before the paste.
+    static func watch(pasted: String, before: String) async {
+        let pastedState = FocusedField.current()?.text
+        var previous = pastedState
+        for _ in 0..<15 {
+            try? await Task.sleep(for: .seconds(2))
+            let now = FocusedField.current()?.text
+            // Only judge an edit once it has stopped changing, so a half-typed word isn't learned.
+            if let now, now == previous, now != pastedState, let word = correction(pasted: pasted, before: before, after: now) {
+                if !Library.shared.words.contains(word) {
+                    Library.shared.words.append(word)
+                    HUD.show("Added “\(word)” to Dictionary", .done)
+                }
+                return
+            }
+            previous = now
+        }
+    }
+
+    /// The word typed over a dictated one, when exactly one word changed and it's spelled much the same.
+    nonisolated static func correction(pasted: String, before: String, after: String) -> String? {
+        func words(_ text: String) -> Set<String> {
+            Set(text.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty })
+        }
+        let removed = words(pasted).subtracting(words(after))
+        let added = words(after).subtracting(words(before + " " + pasted))
+        guard removed.count == 1, added.count == 1, let old = removed.first, let new = added.first,
+              new.count >= 3, !old.hasPrefix(new) else { return nil } // a prefix is a word still being typed or deleted
+        return distance(old.lowercased(), new.lowercased()) <= max(2, old.count / 3) ? new : nil
+    }
+
+    /// Edit distance between two words.
+    nonisolated static func distance(_ a: String, _ b: String) -> Int {
+        let b = Array(b)
+        var row = Array(0...b.count)
+        for (i, x) in a.enumerated() {
+            var next = [i + 1]
+            for (j, y) in b.enumerated() { next.append(min(row[j + 1] + 1, next[j] + 1, row[j] + (x == y ? 0 : 1))) }
+            row = next
+        }
+        return row[b.count]
     }
 }
 
@@ -124,6 +177,7 @@ struct Release {
 /// New versions are GitHub releases with the DMG attached; no server of ours involved.
 enum Updates {
     static let repo = "noorxhk/reword"
+    static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
 
     /// The latest release if it's newer than this build; nil when up to date or offline.
     static func newer() async -> Release? {
@@ -133,8 +187,7 @@ enum Updates {
               let tag = json["tag_name"] as? String,
               let page = (json["html_url"] as? String).flatMap(URL.init(string:)) else { return nil }
         let latest = tag.trimmingCharacters(in: CharacterSet(charactersIn: "v"))
-        let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
-        guard latest.compare(current, options: .numeric) == .orderedDescending else { return nil }
+        guard latest.compare(version, options: .numeric) == .orderedDescending else { return nil }
         let dmg = (json["assets"] as? [[String: Any]])?
             .compactMap { $0["browser_download_url"] as? String }.first { $0.hasSuffix(".dmg") }.flatMap(URL.init(string:))
         return Release(version: latest, page: page, dmg: dmg)

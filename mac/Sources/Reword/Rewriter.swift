@@ -85,7 +85,7 @@ enum Provider: String, CaseIterable, Identifiable {
     var fallbackModel: String {
         switch self {
         case .gemini: "gemini-2.5-flash"
-        case .groq: "llama-3.3-70b-versatile"
+        case .groq: "openai/gpt-oss-120b"
         case .openRouter: "minimax/minimax-m3.1-flash:free"
         case .custom: ""
         }
@@ -95,7 +95,7 @@ enum Provider: String, CaseIterable, Identifiable {
     var preferred: [String] {
         switch self {
         case .gemini: ["flash"]
-        case .groq: ["llama-3.3-70b", "gpt-oss-120b", "llama"]
+        case .groq: ["gpt-oss-120b", "gpt-oss-20b", "qwen"]
         case .openRouter: ["minimax-m3.1-flash:free", "gemma-4-31b-it:free", "deepseek", ":free"]
         case .custom: []
         }
@@ -124,7 +124,9 @@ final class Settings: ObservableObject {
     @Published var cleanUpVoice: Bool { didSet { defaults.set(cleanUpVoice, forKey: "cleanUpVoice") } }
 
     var hasKey: Bool { !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    var activeModel: String { model.isEmpty ? provider.fallbackModel : model }
+    var activeModel: String { model.isEmpty || Self.retired.contains(model) ? provider.fallbackModel : model }
+    /// Groq shut these down on 2026-08-16; a key tested before then may still have one saved.
+    private static let retired: Set = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
 
     private init() {
         defaults.register(defaults: ["showVersions": true, "voiceLocale": "en-US", "boostQuietVoice": true, "cleanUpVoice": true])
@@ -216,7 +218,7 @@ enum Rewriter {
     }
 
     /// One model call with the user's own key, straight to their provider.
-    static func complete(system: String, text: String) async throws -> String {
+    static func complete(system: String, text: String, timeout: TimeInterval = 60) async throws -> String {
         let settings = Settings.shared
         guard settings.hasKey else { throw RewordError(message: "Add a free AI key in Settings › AI to use this.") }
         let provider = settings.provider, model = settings.activeModel
@@ -231,7 +233,9 @@ enum Rewriter {
         } else {
             body["model"] = model
         }
-        var request = authorized(url, key: settings.apiKey, timeout: 60)
+        // gpt-oss thinks before answering; low effort keeps short jobs like dictation cleanup fast.
+        if provider == .groq, model.contains("gpt-oss") { body["reasoning_effort"] = "low" }
+        var request = authorized(url, key: settings.apiKey, timeout: timeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)

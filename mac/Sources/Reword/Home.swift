@@ -205,6 +205,7 @@ struct HomeView: View {
                 Text("Add a free AI key to rewrite text.").font(.caption).foregroundStyle(.secondary)
                 Button("Add a free key") { nav.tab = .settings }.buttonStyle(.link).font(.caption)
             }
+            Text("Version \(Updates.version)").font(.caption2).foregroundStyle(.tertiary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)

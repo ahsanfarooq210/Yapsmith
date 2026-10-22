@@ -217,9 +217,11 @@ final class Dictation {
         switch mode {
         case .dictate:
             let text = await Cleanup.withSnippets(raw, Library.shared.snippets) { await Cleanup.run($0, app: app, fieldText: fieldText) }
+            let before = FocusedField.current()?.text ?? ""
             await TextBridge.paste(text)
             History.shared.add(action: "Dictation", app: app, original: raw, result: text, kind: "voice", seconds: seconds)
             HUD.show("Done · ⌘Z to undo", .done)
+            Task { await DictionaryLearning.watch(pasted: text, before: before) }
         case .command:
             if let selection, !selection.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 HUD.hide()
@@ -257,8 +259,8 @@ enum Cleanup {
     static func instructions(app: String, style: AppStyle?, words: [String], fieldText: String?, hasMarkers: Bool = false) -> String {
         var lines = [
             "You clean up speech the user dictated into \(app). The dictation is inside <speech> tags. Reply with only its cleaned version: no tags, quotes or commentary.",
-            "Remove filler words and false starts (um, uh, like, you know, matlab, yaani).",
-            "When the speaker corrects themselves (\"at 2pm, actually 3pm\", \"no wait\", \"I mean\"), keep only the correction.",
+            "Remove filler words, stutters and false starts: um, uh, like, you know, basically, matlab, yaani, and acha, yaar or toh when they only fill a pause. Drop repeated words like \"it's it's\", but keep intended doubles like \"jaldi jaldi\".",
+            "When the speaker corrects or takes back what they said, keep only the final version. Cues: actually, I mean, no wait, wait no, sorry, scratch that, never mind, forget that, cancel that, strike that, nahi nahi, matlab, galat, rehne do. \"at 2pm, actually 3pm\" becomes \"at 3pm\"; \"kal milte hain, nahi nahi, parson\" becomes \"parson milte hain\"; \"send it to Ali, scratch that, send it to Sara\" becomes \"send it to Sara\". Swap in only the corrected part and keep the rest of the sentence: \"kal 5 baje milte hain nahi nahi 6 baje\" becomes \"kal 6 baje milte hain\".",
             "Turn spoken commands into formatting: \"new line\" is a line break, \"new paragraph\" is a blank line, and \"comma\", \"full stop\", \"period\" and \"question mark\" are punctuation.",
             "When the speaker lists things (\"first…, second…\", \"bullet point…\", \"next point…\"), put each item on its own new line starting with \"- \".",
             "Add punctuation and capitals. Fix only obvious speech-recognition slips (like \"there\" for \"their\"); when unsure, keep the words as heard.",
@@ -277,12 +279,14 @@ enum Cleanup {
         let quick = quickClean(raw)
         guard Settings.shared.cleanUpVoice else { return quick }
         let style = Library.shared.style(for: app)
-        // Most dictation is already right; an AI pass costs seconds and can reword what was said.
-        guard needsAI(raw, style: style, locale: Settings.shared.voiceLocale) else { return quick }
+        // With a key every dictation gets the AI pass, like Wispr Flow: fillers, stutters and take-backs hide in plain speech.
+        // Without one, only the slow on-device model is left, so it runs just when the speech clearly needs it.
+        guard Settings.shared.hasKey || needsAI(raw, style: style, locale: Settings.shared.voiceLocale) else { return quick }
         let prompt = instructions(app: app, style: style, words: Library.shared.words, fieldText: fieldText, hasMarkers: raw.contains("[["))
         let speech = "<speech>\(raw)</speech>" // tags keep the model from mixing up the dictation and our rules
         // Cloud first: the on-device model is slower here and rewords more. It's the offline fallback for English.
-        if let output = try? await Rewriter.complete(system: prompt, text: speech), let text = tidy(output, raw: raw) { return text }
+        // A short timeout: past it, typing the plain transcript now beats waiting on a slow free model.
+        if let output = try? await Rewriter.complete(system: prompt, text: speech, timeout: 10), let text = tidy(output, raw: raw) { return text }
         let script = style?.script ?? .auto
         if Settings.shared.voiceLocale.hasPrefix("en"), script == .auto || script == .english, SystemLanguageModel.default.isAvailable,
            let output = try? await LanguageModelSession(instructions: prompt).respond(to: speech).content, let text = tidy(output, raw: raw) {
@@ -312,10 +316,13 @@ enum Cleanup {
         }.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// AI only when the speaker corrected themselves, spoke a list, or the app wants another tone or script.
+    /// Without a key: run the on-device AI only when the speaker corrected themselves, spoke a list, or the app wants another tone or script.
     nonisolated static func needsAI(_ raw: String, style: AppStyle?, locale: String) -> Bool {
-        let lower = " \(raw.lowercased()) "
-        let cues = ["actually", "no wait", "i mean", "scratch that", "sorry ", "nahi nahi", "nahin nahin", "matlab", "balke",
+        // Punctuation becomes spaces, so "sorry," and "wait." still match.
+        let lower = " " + raw.lowercased().components(separatedBy: .punctuationCharacters).joined(separator: " ")
+            .split(separator: " ").joined(separator: " ") + " "
+        let cues = ["actually", "no wait", "wait no", "i mean", "scratch that", "never mind", "forget that", "cancel that", "strike that",
+                    " sorry ", "nahi nahi", "nahin nahin", "matlab", "balke", "galat", "rehne do",
                     "first", "second", "bullet", "next point", "number one", "pehla", "pehli", "doosra", "doosri", "dusra", "teesra"]
         if cues.contains(where: lower.contains) { return true }
         if let tone = style?.tone, tone == .professional || tone == .formal { return true }
@@ -348,6 +355,7 @@ enum Cleanup {
     static func tidy(_ output: String, raw: String) -> String? {
         let text = output.replacingOccurrences(of: "```", with: "")
             .replacingOccurrences(of: "<speech>", with: "").replacingOccurrences(of: "</speech>", with: "")
+            .replacingOccurrences(of: #"[ \t]+\n"#, with: "\n", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: "\"“”"))
         let rawWords = raw.split(whereSeparator: \.isWhitespace).count

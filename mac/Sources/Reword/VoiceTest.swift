@@ -74,6 +74,20 @@ enum VoiceTest {
         }
         Settings.shared.voiceLocale = "en-US"
 
+        print("\n== Cleanup of plain-sounding speech (every dictation goes through the AI when there's a key) ==")
+        let takeBacks: [(String, String, (String) -> Bool)] = [
+            ("Stutter removed", "I am looking, sorry, it's it's still loading", { !$0.lowercased().contains("it's it's") }),
+            ("nahi nahi keeps the correction and the sentence", "parson 4 baje call karte hain nahi nahi 5 baje",
+             { $0.contains("5") && !$0.contains("4") && $0.lowercased().contains("call") }),
+            ("scratch that drops the first try", "send it to Ali scratch that send it to Sara", { $0.contains("Sara") && !$0.contains("Ali") }),
+            ("never mind drops the first try", "let's meet on Monday never mind let's meet on Tuesday", { $0.contains("Tuesday") && !$0.contains("Monday") }),
+        ]
+        for (name, raw, ok) in takeBacks {
+            let start = Date()
+            let cleaned = await Cleanup.run(raw, app: "Slack", fieldText: nil)
+            check(name, ok(cleaned), String(format: "%.1fs · %@", Date().timeIntervalSince(start), cleaned))
+        }
+
         print("\n\(passed) passed, \(failed) failed")
     }
 }

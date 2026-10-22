@@ -22,7 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
         let menu = NSMenu()
         menu.delegate = self
-        usageItem = NSMenuItem(title: "Reword", action: nil, keyEquivalent: "")
+        usageItem = NSMenuItem(title: "Reword \(Updates.version)", action: nil, keyEquivalent: "")
         usageItem.isEnabled = false
         menu.addItem(usageItem)
         menu.addItem(.separator())
@@ -77,7 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             entry.title = "\(action.title)    \(Hotkeys.shortcut(id).label)"
         }
         let settings = Settings.shared
-        usageItem.title = settings.hasKey ? "Reword · \(settings.provider.name)" : "Reword · dictation only (no AI key)"
+        usageItem.title = "Reword \(Updates.version) · " + (settings.hasKey ? settings.provider.name : "dictation only (no AI key)")
     }
 
     @objc private func runAction(_ sender: NSMenuItem) {
@@ -90,6 +90,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         case "palette": await Palette.shared.open()
         case "rephrase": await Palette.shared.quick(Action.rewrite[0])
         case "shorten": await Palette.shared.quick(Action.rewrite[1])
+        case "pasteLast":
+            // For when the text landed in the wrong place, or the field lost it.
+            guard let last = History.shared.entries.first(where: { $0.kind == "voice" }) else { return HUD.show("Nothing dictated yet", .error) }
+            await TextBridge.paste(last.result)
         default: await Palette.shared.quick(Action.rewrite[2])
         }
     }
@@ -363,7 +367,17 @@ enum SelfTest {
         precondition(Cleanup.needsAI("کل ملتے ہیں", style: whatsapp, locale: "ur-IN"), "Urdu script needs Roman Urdu")
         precondition(Rewriter.better("gemini-3-flash", than: "gemini-3-flash-lite", .gemini), "stable before lite")
         precondition(Rewriter.better("gemini-3-flash", than: "gemini-2.5-flash", .gemini), "newest first")
-        precondition(Rewriter.better("llama-3.3-70b-versatile", than: "qwen3-32b", .groq), "preferred family first")
+        precondition(Rewriter.better("openai/gpt-oss-120b", than: "qwen/qwen3.8-27b", .groq), "preferred family first")
+        precondition(Cleanup.needsAI("I am looking, sorry, it's still loading", style: nil, locale: "en-US"), "cue followed by a comma")
+        precondition(Cleanup.needsAI("kal milte hain. Nahi nahi, parson", style: nil, locale: "ur-IN"))
+        let said = "Meeting with Ahmed tomorrow"
+        precondition(DictionaryLearning.correction(pasted: said, before: "Hi team.", after: "Hi team. Meeting with Ahmad tomorrow") == "Ahmad")
+        precondition(DictionaryLearning.correction(pasted: "call iphone support", before: "", after: "call iPhone support") == "iPhone", "case fix")
+        precondition(DictionaryLearning.correction(pasted: said, before: "", after: "Meeting with Ahm tomorrow") == nil, "still typing")
+        precondition(DictionaryLearning.correction(pasted: said, before: "", after: "Let's skip the meeting") == nil, "a rewrite, not a fix")
+        precondition(DictionaryLearning.correction(pasted: said, before: "", after: "Meeting with Ahmad tomorrow and Sara") == nil, "more typed")
+        precondition(DictionaryLearning.correction(pasted: said, before: "", after: "Meeting with Bilal tomorrow") == nil, "a different name")
+        precondition(DictionaryLearning.distance("kitten", "sitting") == 3 && DictionaryLearning.distance("", "abc") == 3)
         print("self-test passed")
     }
 }
