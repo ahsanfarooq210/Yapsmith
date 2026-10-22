@@ -103,9 +103,8 @@ final class Dictation {
         do {
             try await startRecognizer()
             startedAt = Date()
-            let language = Self.languages.first { $0.0 == Settings.shared.voiceLocale }?.1 ?? Settings.shared.voiceLocale
             Log.add("Listening: \(mode), \(Settings.shared.voiceLocale), in \(app)")
-            HUD.show(mode == .command ? "Say what to change (\(language))… release fn" : "Listening in \(language)… release fn", .listening)
+            HUD.show(mode == .command ? "Say what to change" : "", .listening) // dictation: just the waveform
         } catch {
             stopAudio()
             teardown()
@@ -216,6 +215,13 @@ final class Dictation {
                 return buffer
             }
             if error == nil, output.frameLength > 0 { continuation.yield(AnalyzerInput(buffer: output)) }
+            if let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 {
+                let count = Int(buffer.frameLength)
+                var sum: Float = 0
+                for frame in 0..<count { sum += samples[frame] * samples[frame] }
+                let level = (sum / Float(count)).squareRoot()
+                Task { @MainActor in Meter.shared.level = level }
+            }
         }
     }
 
@@ -247,6 +253,7 @@ final class Dictation {
     }
 
     private func stopAudio() {
+        Meter.shared.level = 0
         engine?.stop()
         engine?.inputNode.removeTap(onBus: 0)
         input?.finish()

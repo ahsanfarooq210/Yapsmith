@@ -149,9 +149,9 @@ enum HUD {
         hideTask?.cancel()
         let panel = panel ?? makePanel()
         self.panel = panel
-        let view = DraggableHost(rootView: Pill(text: text, style: style))
+        let view = DragView(NSHostingView(rootView: Pill(text: text, style: style, meter: .shared)))
+        let size = view.frame.size // before it becomes the content view, which resizes it to the panel's old size
         panel.contentView = view
-        let size = view.fittingSize
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         // The dragged spot wins while it's still on a connected screen; otherwise bottom centre of the screen in use.
         let spot = savedSpot.flatMap { point in NSScreen.screens.contains { $0.frame.contains(point) } ? point : nil }
@@ -169,6 +169,9 @@ enum HUD {
         }
     }
 
+    /// The pill's frame while it's on screen; for `--pill-test`.
+    static var shownFrame: NSRect? { panel?.isVisible == true ? panel?.frame : nil }
+
     static func hide() {
         hideTask?.cancel()
         panel?.orderOut(nil)
@@ -180,7 +183,6 @@ enum HUD {
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = true
-        panel.isMovableByWindowBackground = true // drag it anywhere, like Wispr Flow's
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: panel, queue: .main) { _ in
             MainActor.assumeIsolated {
@@ -191,29 +193,70 @@ enum HUD {
         return panel
     }
 
-    /// SwiftUI's host view doesn't let a click on it move the window; this one does.
-    private final class DraggableHost<Content: View>: NSHostingView<Content> {
-        override var mouseDownCanMoveWindow: Bool { true }
+    /// Covers the pill so every click drags the window. SwiftUI's own views would swallow the click and refuse to move it.
+    private final class DragView: NSView {
+        init(_ content: NSView) {
+            super.init(frame: NSRect(origin: .zero, size: content.fittingSize))
+            content.frame = bounds
+            content.autoresizingMask = [.width, .height]
+            addSubview(content)
+        }
+        required init?(coder: NSCoder) { nil }
+        override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(point) ? self : nil }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
     }
 
+    /// A small dark capsule like Wispr Flow's: a live waveform while listening, a word or two otherwise.
     private struct Pill: View {
         let text: String
         let style: Style
+        @ObservedObject var meter: Meter
+
         var body: some View {
             HStack(spacing: 8) {
                 switch style {
-                case .listening: Image(systemName: "mic.fill").foregroundStyle(.red)
-                case .progress: ProgressView().controlSize(.small).tint(.white)
-                case .done: Image(systemName: "checkmark").foregroundStyle(.green)
-                case .error: Image(systemName: "exclamationmark.circle").foregroundStyle(Theme.danger)
+                case .listening: waveform
+                case .progress: ProgressView().controlSize(.mini).tint(.white)
+                case .done: Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.green)
+                case .error: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.danger)
                 }
-                Text(text).font(.system(size: 13)).foregroundStyle(Theme.text)
+                if !text.isEmpty {
+                    Text(text).font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(style == .listening ? Theme.secondary : Theme.text)
+                }
             }
-            .padding(.horizontal, 16).padding(.vertical, 10)
-            .background(Capsule().fill(Theme.panel))
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .background(Capsule().fill(.black.opacity(0.88)))
+            .overlay(Capsule().strokeBorder(.white.opacity(0.12)))
             .fixedSize()
         }
+
+        /// Bars follow the microphone level; a gentle wobble keeps them alive between buffers.
+        private var waveform: some View {
+            TimelineView(.animation) { timeline in
+                let time = timeline.date.timeIntervalSinceReferenceDate
+                let loudness = min(1, sqrt(Double(meter.level)) * 3)
+                HStack(spacing: 2.5) {
+                    ForEach(0..<9, id: \.self) { bar in
+                        let shape = [0.45, 0.65, 0.85, 1, 0.9, 1, 0.85, 0.65, 0.45][bar]
+                        let wobble = 0.65 + 0.35 * sin(time * 9 + Double(bar) * 1.3)
+                        Capsule().fill(.white)
+                            .frame(width: 2.5, height: 3 + 15 * loudness * shape * wobble)
+                    }
+                }
+                .frame(height: 18)
+                .animation(.easeOut(duration: 0.08), value: meter.level)
+            }
+        }
     }
+}
+
+/// The microphone's loudness for the pill's waveform, updated from the audio tap.
+@MainActor
+final class Meter: ObservableObject {
+    static let shared = Meter()
+    @Published var level: Float = 0
 }
 
 /// Developer mode's log: what Reword heard, sent, got back and how long it took, so a user can share it when

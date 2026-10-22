@@ -177,7 +177,7 @@ struct Release {
 
 /// New versions are GitHub releases with the DMG attached; no server of ours involved.
 enum Updates {
-    static let repo = "noorxhk/reword"
+    static let repo = "noorxhk/reword-releases" // public: releases only; the code repo is private
     static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
 
     /// The latest release if it's newer than this build; nil when up to date or offline.

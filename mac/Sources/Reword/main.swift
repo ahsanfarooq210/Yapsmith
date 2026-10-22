@@ -475,6 +475,22 @@ if let index = CommandLine.arguments.firstIndex(of: "--test-update"), index + 2 
     exit(0)
 }
 
+/// Dev tool: `Reword --pill-test` shows each pill state and prints its size, so a broken pill is caught without dictating.
+if CommandLine.arguments.contains("--pill-test") {
+    MainActor.assumeIsolated {
+        _ = NSApplication.shared
+        for (text, style) in [("", HUD.Style.listening), ("Writing…", .progress), ("Done · ⌘Z to undo", .done)] {
+            HUD.show(text, style)
+            let frame = HUD.shownFrame ?? .zero
+            print("\(text): \(Int(frame.width))×\(Int(frame.height)) at \(Int(frame.minX)),\(Int(frame.minY))")
+            precondition(frame.width > 40 && frame.height > 20, "pill is invisible")
+            RunLoop.main.run(until: Date() + 1.5) // long enough to look at it
+        }
+        HUD.hide()
+    }
+    exit(0)
+}
+
 if CommandLine.arguments.contains("--voice-test") {
     Task { @MainActor in
         await VoiceTest.run()
