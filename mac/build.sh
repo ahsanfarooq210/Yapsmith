@@ -17,6 +17,8 @@ cp Assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 # Create "Reword Dev" once in Keychain Access (see README). shortcut: swap for a Developer ID before shipping to others.
 IDENTITY="-"
 security find-identity -p codesigning | grep -q '"Reword Dev"' && IDENTITY="Reword Dev"
+# An ad-hoc signed release would be refused as an update by every installed copy.
+[ "$IDENTITY" = "-" ] && [ -n "${CI:-}" ] && { echo "No Reword Dev certificate in the keychain."; exit 1; }
 codesign --force --sign "$IDENTITY" "$APP"
 echo "Signed with: $IDENTITY"
 
