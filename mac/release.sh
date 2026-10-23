@@ -2,7 +2,7 @@
 # Publishes the version in Info.plist as a GitHub release with the DMG attached, in the public releases repo
 # (this code repo is private; installed apps and install.sh look for updates there).
 # Bump CFBundleShortVersionString and CFBundleVersion in Info.plist, commit, then run ./release.sh
-# Installed copies show "Install update" in the menu bar once the release is up.
+# Running copies notify within 3 hours (or straight away via Check for Updates… in the menu bar) and install in one click.
 set -euo pipefail
 cd "$(dirname "$0")"
 

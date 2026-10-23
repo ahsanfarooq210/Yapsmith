@@ -1,0 +1,111 @@
+import AppKit
+import Security
+import UserNotifications
+
+struct Release {
+    let version: String
+    let page: URL
+    let dmg: URL?
+}
+
+/// New versions are GitHub releases with the DMG attached; no server of ours involved.
+enum Updates {
+    static let repo = "noorxhk/reword-releases" // public: releases only; the code repo is private
+    static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+
+    /// The latest release if it's newer than this build; nil when up to date. Throws when GitHub can't be reached.
+    static func newer() async throws -> Release? {
+        let url = URL(string: "https://api.github.com/repos/\(repo)/releases/latest")!
+        let (data, _) = try await URLSession.shared.data(from: url)
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let tag = json["tag_name"] as? String,
+              let page = (json["html_url"] as? String).flatMap(URL.init(string:)) else {
+            throw RewordError(message: "Couldn't check for updates. Try again later.") // rate limited, or no release yet
+        }
+        let latest = tag.trimmingCharacters(in: CharacterSet(charactersIn: "v"))
+        guard latest.compare(version, options: .numeric) == .orderedDescending else { return nil }
+        let dmg = (json["assets"] as? [[String: Any]])?
+            .compactMap { $0["browser_download_url"] as? String }.first { $0.hasSuffix(".dmg") }.flatMap(URL.init(string:))
+        return Release(version: latest, page: page, dmg: dmg)
+    }
+
+    /// A macOS notification; clicking it installs (AppDelegate is the delegate). The first one asks for permission.
+    static func notify(_ release: Release) async {
+        let center = UNUserNotificationCenter.current()
+        guard (try? await center.requestAuthorization(options: [.alert])) == true else { return } // the menu still offers it
+        let content = UNMutableNotificationContent()
+        content.title = "Reword \(release.version) is out"
+        content.body = "Click to install it. Reword restarts on its own."
+        try? await center.add(UNNotificationRequest(identifier: "update", content: content, trigger: nil))
+    }
+
+    /// One click, from the menu or the notification: ask GitHub again, download, swap the app in place, relaunch.
+    /// Downloads made by the app aren't quarantined, so there's no "Open Anyway" for updates.
+    @MainActor
+    static func installLatest() async {
+        HUD.show("Checking for updates…", .progress)
+        var page: URL? // once a release is found, anything that goes wrong falls back to its page
+        do {
+            guard let release = try await newer() else { return HUD.show("Reword \(version) is the latest", .done) }
+            page = release.page
+            guard let dmg = release.dmg else { throw RewordError(message: "Reword \(release.version) has no download yet") }
+            HUD.show("Downloading Reword \(release.version)…", .progress)
+            let (file, _) = try await URLSession.shared.download(from: dmg)
+            HUD.show("Installing…", .progress)
+            let app = Bundle.main.bundleURL
+            try await Task.detached { try replace(app, withAppIn: file) }.value
+            relaunch(app)
+        } catch {
+            Log.add("Update failed: \(error.localizedDescription)")
+            HUD.show(error.localizedDescription, .error)
+            if let page { NSWorkspace.shared.open(page) }
+        }
+    }
+
+    /// Mounts the DMG and replaces `installed` with the Reword.app inside, if it's signed like `installed`.
+    nonisolated static func replace(_ installed: URL, withAppIn dmg: URL) throws {
+        let mount = FileManager.default.temporaryDirectory.appendingPathComponent("reword-update-\(UUID())")
+        try run("/usr/bin/hdiutil", ["attach", "-quiet", "-nobrowse", "-readonly", "-mountpoint", mount.path, dmg.path])
+        defer { try? run("/usr/bin/hdiutil", ["detach", "-quiet", "-force", mount.path]) }
+        let new = mount.appendingPathComponent("Reword.app")
+        try requireSameSigner(new, as: installed)
+        // Stage next to the installed copy so the swap is a same-volume rename.
+        let staged = installed.deletingLastPathComponent().appendingPathComponent(".Reword-update-\(UUID()).app")
+        do {
+            try FileManager.default.copyItem(at: new, to: staged)
+            _ = try FileManager.default.replaceItemAt(installed, withItemAt: staged)
+        } catch {
+            try? FileManager.default.removeItem(at: staged)
+            throw RewordError(message: "Couldn't replace Reword in \(installed.deletingLastPathComponent().path). Install the update from the release page.")
+        }
+    }
+
+    /// Only builds signed with the same certificate as the installed app may replace it.
+    nonisolated static func requireSameSigner(_ new: URL, as installed: URL) throws {
+        var installedCode: SecStaticCode?, requirement: SecRequirement?, newCode: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(installed as CFURL, [], &installedCode) == errSecSuccess, let installedCode,
+              SecCodeCopyDesignatedRequirement(installedCode, [], &requirement) == errSecSuccess, let requirement,
+              SecStaticCodeCreateWithPath(new as CFURL, [], &newCode) == errSecSuccess, let newCode,
+              SecStaticCodeCheckValidity(newCode, [], requirement) == errSecSuccess else {
+            throw RewordError(message: "This update isn't signed like your Reword, so it wasn't installed. Get it from the release page.")
+        }
+    }
+
+    @MainActor
+    private static func relaunch(_ app: URL) {
+        let opener = Process()
+        opener.executableURL = URL(fileURLWithPath: "/bin/sh")
+        opener.arguments = ["-c", "sleep 1; /usr/bin/open \"$0\"", app.path] // outlives us, then opens the new copy
+        try? opener.run()
+        NSApp.terminate(nil)
+    }
+
+    nonisolated private static func run(_ tool: String, _ arguments: [String]) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: tool)
+        process.arguments = arguments
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { throw RewordError(message: "Couldn't open the update (\(tool) failed).") }
+    }
+}
