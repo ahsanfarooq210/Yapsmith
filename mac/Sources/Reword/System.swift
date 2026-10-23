@@ -145,7 +145,8 @@ enum HUD {
     private static var panel: NSPanel?
     private static var hideTask: Task<Void, Never>?
     private static var resting = false // showing the dash, which turns upright on a side edge
-    private nonisolated static let gap: CGFloat = 12 // panel to screen edge, clear of the Dock and menu bar
+    private static var zones: NSPanel? // the drop zones shown while dragging
+    private static var dragArea: NSRect? // where the pill is being dragged; nil when it isn't
 
     /// The edge the user dragged the pill to.
     private static var edge: Edge {
@@ -198,7 +199,7 @@ enum HUD {
         self.panel = panel
         let size = view.frame.size // before it becomes the content view, which resizes it to the panel's old size
         panel.contentView = view
-        if let screen = mouseScreen { panel.setFrame(frame(size, edge, in: screen.visibleFrame), display: true) }
+        if let screen = mouseScreen { panel.setFrame(frame(size, edge, in: dockArea(screen)), display: true) }
         panel.orderFrontRegardless()
         guard let seconds else { return }
         hideTask = Task {
@@ -212,40 +213,96 @@ enum HUD {
 
     private static var mouseScreen: NSScreen? { NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main }
 
-    /// Where a pill of `size` docks: bottom centre, or vertically centred on a side, within `area` (a screen's visible frame).
+    /// The part of a screen the pill docks in, measured like Wispr: clear of the menu bar, and of the Dock only while
+    /// the Dock shows. In a full-screen app the Dock is gone, so the pill drops to the bottom of the screen.
+    private static func dockArea(_ screen: NSScreen) -> NSRect {
+        if dockShowing { return screen.visibleFrame }
+        var area = screen.frame
+        area.size.height = screen.visibleFrame.maxY - area.minY
+        return area
+    }
+
+    /// Whether the Dock is on screen: its window, at the Dock's level, leaves the window list in a full-screen app.
+    /// ponytail: the same window list Wispr's helper polls; fine at the 400 ms follow rate.
+    private static var dockShowing: Bool {
+        let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
+        let level = Int(CGWindowLevelForKey(.dockWindow))
+        return windows.contains { $0[kCGWindowOwnerName as String] as? String == "Dock" && $0[kCGWindowLayer as String] as? Int == level }
+    }
+
+    /// Where a pill of `size` docks within `area`, at Wispr's exact spot. The panel is the pill plus 6 pt of grab
+    /// padding (Wispr's hot area), which sits 8 pt above the bottom or flush with a side, centred on the other axis.
+    /// So the pill shows 14 pt above the bottom, or 6 pt in from a side.
     nonisolated static func frame(_ size: NSSize, _ edge: Edge, in area: NSRect) -> NSRect {
         let origin = switch edge {
-        case .bottom: NSPoint(x: area.midX - size.width / 2, y: area.minY + gap)
-        case .left: NSPoint(x: area.minX + gap, y: area.midY - size.height / 2)
-        case .right: NSPoint(x: area.maxX - gap - size.width, y: area.midY - size.height / 2)
+        case .bottom: NSPoint(x: area.midX - size.width / 2, y: area.minY + 8)
+        case .left: NSPoint(x: area.minX, y: area.midY - size.height / 2)
+        case .right: NSPoint(x: area.maxX - size.width, y: area.midY - size.height / 2)
         }
         return NSRect(origin: origin, size: size)
     }
 
-    /// The edge whose docked spot is closest to `point`, as Wispr picks one when the bar is dropped.
-    nonisolated static func nearestEdge(to point: NSPoint, size: NSSize, in area: NSRect) -> Edge {
-        Edge.allCases.min { a, b in
-            let (fa, fb) = (frame(size, a, in: area), frame(size, b, in: area))
-            return hypot(fa.midX - point.x, fa.midY - point.y) < hypot(fb.midX - point.x, fb.midY - point.y)
-        }!
+    /// The edge a drop at `point` docks to: the nearest of Wispr's three drop anchors.
+    nonisolated static func nearestEdge(to point: NSPoint, in area: NSRect) -> Edge {
+        let anchors: [(Edge, NSPoint)] = [
+            (.bottom, NSPoint(x: area.midX, y: area.minY + 23)),
+            (.left, NSPoint(x: area.minX + 18, y: area.midY)),
+            (.right, NSPoint(x: area.maxX - 18, y: area.midY)),
+        ]
+        return anchors.min { hypot($0.1.x - point.x, $0.1.y - point.y) < hypot($1.1.x - point.x, $1.1.y - point.y) }!.0
     }
 
-    /// Dropped after a drag: glide to the nearest edge, like Wispr's return animation.
+    /// The pill is being dragged: dim the screen under the mouse and light the drop zone it would dock to.
+    private static func dragged(to mouse: NSPoint) {
+        guard let screen = mouseScreen else { return }
+        if dragArea == nil || zones?.frame != screen.frame { // first move, or onto another screen
+            let area = dockArea(screen)
+            dragArea = area
+            let zones = zones ?? makeZones()
+            self.zones = zones
+            zones.contentView = NSHostingView(rootView: DropZones(area: area, screen: screen.frame, nearest: edge))
+            zones.setFrame(screen.frame, display: true)
+            zones.alphaValue = 1
+            zones.order(.below, relativeTo: panel?.windowNumber ?? 0)
+        }
+        if let host = zones?.contentView as? NSHostingView<DropZones>, let dragArea {
+            host.rootView.nearest = nearestEdge(to: mouse, in: dragArea)
+        }
+    }
+
+    /// Dropped after a drag: the zones fade and the pill glides to the lit one, like Wispr's return animation.
     private static func drop() {
-        guard let panel, let screen = mouseScreen else { return }
-        edge = nearestEdge(to: NSEvent.mouseLocation, size: panel.frame.size, in: screen.visibleFrame)
+        guard let panel, let area = dragArea, let host = zones?.contentView as? NSHostingView<DropZones> else { return } // a click
+        dragArea = nil
+        edge = host.rootView.nearest
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.2
+            zones?.animator().alphaValue = 0
+        } completionHandler: {
+            MainActor.assumeIsolated { if dragArea == nil { zones?.orderOut(nil) } }
+        }
         // Blocks until it lands, so a still-running animation can't undo the redraw below.
-        panel.setFrame(frame(panel.frame.size, edge, in: screen.visibleFrame), display: true, animate: true)
+        panel.setFrame(frame(panel.frame.size, edge, in: area), display: true, animate: true)
         if resting { hide() } // redraw the dash upright or flat for its new edge
     }
 
-    /// Keeps the pill on the screen with the mouse: a jump to another screen snaps, a small shift (the Dock resizing) glides.
+    /// Keeps the pill on the screen with the mouse: a jump to another screen snaps, a small shift (the Dock showing) glides.
     private static func follow() {
-        guard let panel, panel.isVisible, let screen = mouseScreen else { return }
-        let target = frame(panel.frame.size, edge, in: screen.visibleFrame)
+        guard let panel, panel.isVisible, dragArea == nil, let screen = mouseScreen else { return }
+        let target = frame(panel.frame.size, edge, in: dockArea(screen))
         guard target != panel.frame else { return }
         let glide = abs(target.minX - panel.frame.minX) < 100 && abs(target.minY - panel.frame.minY) < 100
         panel.setFrame(target, display: true, animate: glide)
+    }
+
+    private static func makeZones() -> NSPanel {
+        let zones = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        zones.level = .statusBar // over the menu bar and Dock, under the pill
+        zones.backgroundColor = .clear
+        zones.isOpaque = false
+        zones.ignoresMouseEvents = true
+        zones.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        return zones
     }
 
     private static func makePanel() -> NSPanel {
@@ -281,7 +338,10 @@ enum HUD {
             window.trackEvents(matching: [.leftMouseDragged, .leftMouseUp], timeout: .infinity, mode: .eventTracking) { event, stop in
                 guard event?.type == .leftMouseDragged else { stop.pointee = true; return }
                 let mouse = NSEvent.mouseLocation
+                // Like Wispr, a drag starts after 5 pt; less is a click.
+                guard HUD.dragArea != nil || hypot(mouse.x - start.x, mouse.y - start.y) > 5 else { return }
                 window.setFrameOrigin(NSPoint(x: origin.x + mouse.x - start.x, y: origin.y + mouse.y - start.y))
+                HUD.dragged(to: mouse)
             }
             HUD.drop()
         }
@@ -299,14 +359,17 @@ enum HUD {
         @ObservedObject var meter: Meter
 
         var body: some View {
-            if case .rest = content {
-                // Resting dash: always there, drag it to move the pill. Upright on a side edge; the padding makes it easy to grab.
-                let upright = HUD.edge != .bottom
-                Capsule().fill(.black.opacity(0.55)).overlay(Capsule().strokeBorder(.white.opacity(0.4)))
-                    .frame(width: upright ? 7 : 40, height: upright ? 40 : 7).padding(6)
-            } else {
-                capsule
+            Group {
+                if case .rest = content {
+                    // Resting dash: always there, drag it to move the pill. Wispr's 40×8 bar, upright on a side edge.
+                    let upright = HUD.edge != .bottom
+                    Capsule().fill(.black.opacity(0.5)).overlay(Capsule().strokeBorder(.white.opacity(0.5)))
+                        .frame(width: upright ? 8 : 40, height: upright ? 40 : 8)
+                } else {
+                    capsule
+                }
             }
+            .padding(6) // Wispr's hot area: easy to grab, and `frame(_:_:in:)` counts on it
         }
 
         private var capsule: some View {
@@ -388,7 +451,43 @@ private struct CopyCard: View {
         .background(RoundedRectangle(cornerRadius: 16).fill(.black.opacity(0.96)))
         .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.white.opacity(0.12)))
         .fixedSize(horizontal: false, vertical: true)
+        .padding(6) // the pill's hot area, so the card sits where the pill does
         .environment(\.colorScheme, .dark) // dark in both appearances, like the pill
+    }
+}
+
+/// Wispr's drop zones: the screen dims and the three spots the pill can dock to show as soft capsules, the one it
+/// would land in brighter and slightly larger. Sizes and colours are Wispr's.
+private struct DropZones: View {
+    let area: NSRect // HUD.dockArea of the screen
+    let screen: NSRect
+    var nearest: HUD.Edge
+    @State private var shown = false
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.6)
+            ForEach(HUD.Edge.allCases, id: \.self) { edge in
+                let lit = edge == nearest
+                Capsule().fill(.white.opacity(lit ? 0.8 : 0.4))
+                    .frame(width: edge == .bottom ? 124 : 86, height: edge == .bottom ? 86 : 124)
+                    .scaleEffect(lit ? 1.08 : 1)
+                    .position(center(edge))
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: nearest)
+        .opacity(shown ? 1 : 0)
+        .onAppear { withAnimation(.easeIn(duration: 0.12)) { shown = true } }
+    }
+
+    /// Each zone sits 10 pt in from its edge of the docking area, in this view's top-left coordinates.
+    private func center(_ edge: HUD.Edge) -> CGPoint {
+        let point = switch edge {
+        case .bottom: CGPoint(x: area.midX, y: area.minY + 10 + 43)
+        case .left: CGPoint(x: area.minX + 10 + 43, y: area.midY)
+        case .right: CGPoint(x: area.maxX - 10 - 43, y: area.midY)
+        }
+        return CGPoint(x: point.x - screen.minX, y: screen.maxY - point.y)
     }
 }
 
