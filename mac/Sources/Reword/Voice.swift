@@ -34,7 +34,8 @@ enum Microphones {
 @MainActor
 final class Dictation {
     static let shared = Dictation()
-    enum Mode { case dictate, command }
+    /// Held fn, double-tapped fn (keeps listening until fn again), or fn + ⌃ with text selected.
+    enum Mode { case dictate, handsFree, command }
     static let languages = [("ur-IN", "Urdu + English"), ("en-US", "English"), ("en-IN", "English (India)"), ("hi-IN", "Hindi")]
 
     private(set) var isActive = false
@@ -104,7 +105,7 @@ final class Dictation {
             try await startRecognizer()
             startedAt = Date()
             Log.add("Listening: \(mode), \(Settings.shared.voiceLocale), in \(app)")
-            HUD.show(mode == .command ? "Say what to change" : "", .listening) // dictation: just the waveform
+            HUD.listen(mode, since: startedAt)
         } catch {
             stopAudio()
             teardown()
@@ -229,7 +230,7 @@ final class Dictation {
         Log.add(String(format: "Heard (%.1fs): %@", seconds, raw))
         guard !raw.isEmpty else { return HUD.show("Didn't catch that. Try again.", .error) }
         switch mode {
-        case .dictate:
+        case .dictate, .handsFree:
             let text = await Cleanup.withSnippets(raw, Library.shared.snippets) { await Cleanup.run($0, app: app, fieldText: fieldText) }
             let before = FocusedField.current()?.text ?? ""
             await TextBridge.paste(text)
@@ -434,7 +435,7 @@ enum VoiceKeys {
             if !command, Date().timeIntervalSince(lastTap) < 0.4 {
                 handsFree = true
                 lastTap = .distantPast
-                return dictation.start(.dictate)
+                return dictation.start(.handsFree)
             }
             downAt = Date()
             // A short wait so quick taps (and the first tap of a double-tap) don't start recording.

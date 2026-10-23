@@ -6,15 +6,16 @@ struct Action: Identifiable, Hashable {
     let title: String
     let symbol: String
     let instruction: String
+    var detail: String? = nil // one line under it in the palette
 
     static let rewrite: [Action] = [
-        .init(id: "rephrase", title: "Rephrase", symbol: "arrow.triangle.2.circlepath", instruction: "Rephrase it with fresh wording. Keep the meaning, length and tone."),
-        .init(id: "shorten", title: "Shorten", symbol: "arrow.down.right.and.arrow.up.left", instruction: "Make it noticeably shorter. Keep every key point."),
-        .init(id: "formalize", title: "Formalize", symbol: "textformat", instruction: "Make it formal and professional."),
-        .init(id: "expand", title: "Expand", symbol: "arrow.up.left.and.arrow.down.right", instruction: "Expand it with a little more detail and context. Do not invent facts."),
-        .init(id: "grammar", title: "Fix grammar", symbol: "checkmark", instruction: "Fix grammar, spelling and punctuation only. Change nothing else."),
-        .init(id: "bullets", title: "Bullet points", symbol: "list.bullet", instruction: "Turn it into short, clear bullet points."),
-        .init(id: "summarize", title: "Summarize", symbol: "text.append", instruction: "Summarize it in one or two sentences."),
+        .init(id: "rephrase", title: "Rephrase", symbol: "arrow.triangle.2.circlepath", instruction: "Rephrase it with fresh wording. Keep the meaning, length and tone.", detail: "Fresh wording, same meaning"),
+        .init(id: "shorten", title: "Shorten", symbol: "arrow.down.right.and.arrow.up.left", instruction: "Make it noticeably shorter. Keep every key point.", detail: "Keep every key point"),
+        .init(id: "formalize", title: "Formalize", symbol: "textformat", instruction: "Make it formal and professional.", detail: "Formal and professional"),
+        .init(id: "expand", title: "Expand", symbol: "arrow.up.left.and.arrow.down.right", instruction: "Expand it with a little more detail and context. Do not invent facts.", detail: "A little more detail"),
+        .init(id: "grammar", title: "Fix grammar", symbol: "checkmark", instruction: "Fix grammar, spelling and punctuation only. Change nothing else.", detail: "Spelling and punctuation only"),
+        .init(id: "bullets", title: "Bullet points", symbol: "list.bullet", instruction: "Turn it into short, clear bullet points.", detail: "Short, clear bullets"),
+        .init(id: "summarize", title: "Summarize", symbol: "text.append", instruction: "Summarize it in one or two sentences.", detail: "One or two sentences"),
     ]
     static let tones = ["Professional", "Friendly", "Confident", "Polite", "Persuasive", "Empathetic"].map {
         Action(id: "tone-\($0)", title: $0, symbol: "", instruction: "Rewrite it in a \($0.lowercased()) tone.")
@@ -59,6 +60,15 @@ enum Provider: String, CaseIterable, Identifiable {
         case .groq: "Fastest replies. Free key, no card."
         case .openRouter: "Many free models, including DeepSeek and Gemma."
         case .custom: "Any service with an OpenAI-style API: paste its base URL."
+        }
+    }
+    /// The services Get started offers, with "Name · why" labels.
+    static let free: [Provider] = [.gemini, .groq, .openRouter]
+    var tagline: String? {
+        switch self {
+        case .gemini: "best with Urdu"
+        case .groq: "fastest"
+        case .openRouter, .custom: nil
         }
     }
 
@@ -123,6 +133,7 @@ final class Settings: ObservableObject {
     @Published var micID: Int { didSet { defaults.set(micID, forKey: "micID") } } // 0 = system default
     @Published var boostQuietVoice: Bool { didSet { defaults.set(boostQuietVoice, forKey: "boostQuietVoice") } }
     @Published var cleanUpVoice: Bool { didSet { defaults.set(cleanUpVoice, forKey: "cleanUpVoice") } }
+    @Published var appearance: Appearance { didSet { defaults.set(appearance.rawValue, forKey: "appearance") } } // applied by AppDelegate
 
     var hasKey: Bool { !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     var activeModel: String { model.isEmpty || Self.retired.contains(model) ? provider.fallbackModel : model }
@@ -146,6 +157,7 @@ final class Settings: ObservableObject {
         showVersions = defaults.bool(forKey: "showVersions")
         devMode = defaults.bool(forKey: "devMode")
         toneNotes = defaults.string(forKey: "toneNotes") ?? ""
+        appearance = Appearance(rawValue: defaults.string(forKey: "appearance") ?? "") ?? .system
     }
 }
 

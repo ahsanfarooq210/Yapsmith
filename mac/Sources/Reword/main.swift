@@ -1,5 +1,6 @@
 import AppKit
 import Carbon
+import Combine
 import SwiftUI
 
 @MainActor
@@ -9,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var homeWindow: NSWindow?
     private var actionItems: [NSMenuItem] = []
     private var update: Release?
+    private var appearance: AnyCancellable?
     private let palette = Palette.shared
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -17,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             .filter { $0 != NSRunningApplication.current }
             .forEach { $0.terminate() }
         NSApp.mainMenu = Self.mainMenu()
+        appearance = Settings.shared.$appearance.sink { $0.apply() } // now, and whenever Settings changes it
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.image = NSImage(systemSymbolName: "wand.and.stars", accessibilityDescription: "Reword")
 
@@ -93,7 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         case "shorten": await Palette.shared.quick(Action.rewrite[1])
         case "pasteLast":
             // For when the text landed in the wrong place, or the field lost it.
-            guard let last = History.shared.entries.first(where: { $0.kind == "voice" }) else { return HUD.show("Nothing dictated yet", .error) }
+            guard let last = History.shared.entries.first(where: \.isVoice) else { return HUD.show("Nothing dictated yet", .error) }
             await TextBridge.paste(last.result)
         default: await Palette.shared.quick(Action.rewrite[2])
         }
@@ -151,156 +154,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
 }
 
-struct SettingsView: View {
-    @ObservedObject var settings: Settings
-    @State private var testResult: String?
-    @State private var models: [String] = []
-    @State private var trusted = TextBridge.isTrusted(prompt: false)
-    @State private var microphones = Microphones.all()
-    @State private var loginOn = LoginItem.isOn
-    @State private var loginError: String?
-
-    var body: some View {
-        Form {
-            Section("Permission") {
-                HStack {
-                    Image(systemName: trusted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                        .foregroundStyle(trusted ? .green : .orange)
-                    Text(trusted ? "Accessibility is on. Hotkeys can read and replace text."
-                                 : "Turn on Reword in Privacy & Security › Accessibility.")
-                    Spacer()
-                    if !trusted {
-                        Button("Open settings") {
-                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
-                        }
-                    }
-                }
-            }
-
-            Section {
-                if !settings.hasKey {
-                    Text("Dictation works without a key. To rewrite text and clean up spoken lists and corrections, add a free key: pick a service, click “Get a free key”, sign in, copy the key and paste it here.")
-                        .foregroundStyle(.secondary)
-                }
-                Picker("Service", selection: $settings.provider) {
-                    ForEach(Provider.allCases) { Text($0.name).tag($0) }
-                }
-                Text(settings.provider.hint).font(.caption).foregroundStyle(.secondary)
-                if settings.provider == .custom {
-                    TextField("Base URL", text: $settings.customURL, prompt: Text("https://api.example.com/v1/"))
-                }
-                HStack {
-                    SecureField("API key", text: $settings.apiKey, prompt: Text("Paste your key")).onSubmit(test)
-                    if let page = settings.provider.keyPage { Link("Get a free key", destination: page) }
-                }
-                if models.isEmpty {
-                    TextField("Model", text: $settings.model, prompt: Text(settings.provider.fallbackModel))
-                } else {
-                    // Keeps a model the user typed earlier selectable even if it isn't in the live list.
-                    Picker("Model", selection: Binding(get: { settings.activeModel }, set: { settings.model = $0 })) {
-                        ForEach(models.contains(settings.activeModel) ? models : [settings.activeModel] + models, id: \.self) { Text($0).tag($0) }
-                    }
-                }
-                HStack {
-                    Text("Your key stays in this Mac's Keychain and goes only to \(settings.provider.name).")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Test key", action: test).disabled(!settings.hasKey)
-                }
-                if let testResult { Text(testResult).font(.caption) }
-            } header: {
-                Text("AI")
-            }
-            .onChange(of: settings.provider) { models = []; testResult = nil }
-            .task(id: "\(settings.provider.rawValue) \(settings.hasKey)") {
-                guard settings.hasKey else { return }
-                models = (try? await Rewriter.models(settings.provider, key: settings.apiKey)) ?? []
-            }
-
-            Section("Voice") {
-                Picker("I speak", selection: $settings.voiceLocale) {
-                    ForEach(Dictation.languages, id: \.0) { Text($0.1).tag($0.0) }
-                }
-                Picker("Microphone", selection: $settings.micID) {
-                    Text("System default").tag(0)
-                    ForEach(microphones, id: \.id) { Text($0.name).tag($0.id) }
-                }
-                Toggle("Boost quiet voice (whisper mode)", isOn: $settings.boostQuietVoice)
-                Toggle("Clean up with AI: fillers, corrections, lists, punctuation", isOn: $settings.cleanUpVoice)
-                Text("Speech is turned into text on this Mac, and simple cleanup (fillers, spoken punctuation) is instant and offline. Corrections, spoken lists, and apps set to another tone or script use your AI key when you've added one. In System Settings › Keyboard, set “Press 🌐 key to” to “Do Nothing” so fn is free for Reword.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-
-            Section("Behavior") {
-                Toggle("Show 3 versions in the palette", isOn: $settings.showVersions)
-                Text("Off: the first result replaces your text right away.").font(.caption).foregroundStyle(.secondary)
-                Toggle("Open Reword at login", isOn: Binding(get: { loginOn }, set: { on in
-                    do { try LoginItem.set(on); loginError = nil } catch { loginError = error.localizedDescription }
-                    loginOn = LoginItem.isOn
-                }))
-                if let loginError { Text(loginError).font(.caption).foregroundStyle(.red) }
-            }
-
-            Section("Your style") {
-                TextField("Tone notes", text: $settings.toneNotes,
-                          prompt: Text("Warm but to the point. Short sentences. Keep my emojis."), axis: .vertical)
-                    .lineLimit(3...6)
-            }
-
-            Section("Hotkeys") {
-                ForEach(Hotkeys.actions, id: \.id) { action in
-                    LabeledContent(action.title) { HotkeyRecorder(id: action.id) }
-                }
-                LabeledContent("Dictate / hands-free / voice command", value: "hold fn / fn fn / fn + ⌃")
-                LabeledContent("Undo a rewrite", value: "⌘Z in the app")
-            }
-
-            Section("Developer") {
-                Toggle("Developer mode: keep a log", isOn: $settings.devMode)
-                Text("The log shows what Reword heard, what it sent to the AI, what came back and how long each step took. Share it when something goes wrong. It includes what you dictate and rewrite, never your key.")
-                    .font(.caption).foregroundStyle(.secondary)
-                if settings.devMode {
-                    HStack {
-                        Button("Copy log") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(Log.shareable(), forType: .string)
-                        }
-                        Button("Open log") { NSWorkspace.shared.open(Log.url) } // Console shows it live
-                        Button("Clear") { Log.clear() }
-                    }
-                }
-            }
-            .onChange(of: settings.devMode) { if settings.devMode { Log.add("Developer mode on · Reword \(Updates.version)") } }
-        }
-        .formStyle(.grouped)
-
-        .task {
-            // macOS sends no event when the permission flips, so check while Settings is open.
-            while !Task.isCancelled {
-                trusted = TextBridge.isTrusted(prompt: false)
-                try? await Task.sleep(for: .seconds(1))
-            }
-        }
-    }
-
-    /// Loads the models this key can use (picking a good one only if none is chosen), then sends a tiny request.
-    private func test() {
-        testResult = "Testing…"
-        Task {
-            do {
-                if let found = try? await Rewriter.models(settings.provider, key: settings.apiKey), !found.isEmpty {
-                    models = found
-                    if settings.model.isEmpty, !found.contains(settings.activeModel) { settings.model = found[0] }
-                }
-                let reply = try await Rewriter.complete(system: "Reply with the single word OK.", text: "ping")
-                testResult = "✓ Works with \(settings.activeModel) · replied “\(reply.prefix(20))”"
-            } catch {
-                testResult = error.localizedDescription
-            }
-        }
-    }
-}
-
 /// Rewrites need the user's own AI key; dictation doesn't. Explains that instead of failing.
 @MainActor
 enum KeyGate {
@@ -314,43 +167,6 @@ enum KeyGate {
         alert.addButton(withTitle: "Not now")
         if alert.runModal() == .alertFirstButtonReturn { (NSApp.delegate as? AppDelegate)?.showHome(.settings) }
         return false
-    }
-}
-
-/// Click, then press the new shortcut. Esc cancels, Delete resets to the default.
-struct HotkeyRecorder: View {
-    let id: String
-    @State private var label = ""
-    @State private var recording = false
-    @State private var monitor: Any?
-
-    var body: some View {
-        Button(recording ? "Press keys…" : label) { recording ? stop() : start() }
-            .font(.system(.body, design: .monospaced))
-            .onAppear { label = Hotkeys.shortcut(id).label }
-            .onDisappear(perform: stop)
-    }
-
-    private func start() {
-        recording = true
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            switch event.keyCode {
-            case 53: break // Esc: keep the old one
-            case 51: Hotkeys.set(id, nil) // Delete: back to default
-            default:
-                guard let shortcut = Hotkeys.shortcut(from: event) else { return nil } // needs a modifier
-                Hotkeys.set(id, shortcut)
-            }
-            label = Hotkeys.shortcut(id).label
-            stop()
-            return nil
-        }
-    }
-
-    private func stop() {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
-        recording = false
     }
 }
 
@@ -410,12 +226,16 @@ enum Snapshot {
         NSApplication.shared.setActivationPolicy(.prohibited)
         let palette = Palette.shared
         palette.source = "bhai kal ki meeting cancel kr do mujhe bilkul time nahi hai, next week rakh lo"
-        let home = { AnyView(HomeView(nav: .shared, history: .shared, settings: .shared).background(Color(nsColor: .windowBackgroundColor))) }
+        palette.sourceApp = "Slack"
+        // `--dark` renders the dark appearance.
+        let appearance = NSAppearance(named: CommandLine.arguments.contains("--dark") ? .darkAqua : .aqua)
+        let home = { AnyView(HomeView(nav: .shared, history: .shared, settings: .shared)) }
         let paletteView = { AnyView(PaletteView(palette: palette, settings: .shared)) }
         let shots: [(String, () -> Void, () -> AnyView, NSSize)] = [
-            ("1-home", { Navigation.shared.tab = .home }, home, NSSize(width: 980, height: 660)),
+            ("0-start", { Navigation.shared.tab = .start }, home, NSSize(width: 980, height: 1100)),
+            ("1-home", { Navigation.shared.tab = .home }, home, NSSize(width: 980, height: 760)),
             ("2-history", { Navigation.shared.tab = .history }, home, NSSize(width: 980, height: 660)),
-            ("3-settings", { Navigation.shared.tab = .settings }, home, NSSize(width: 980, height: 900)),
+            ("3-settings", { Navigation.shared.tab = .settings }, home, NSSize(width: 980, height: 1500)),
             ("6-dictionary", { Navigation.shared.tab = .dictionary }, home, NSSize(width: 980, height: 660)),
             ("7-snippets", { Navigation.shared.tab = .snippets }, home, NSSize(width: 980, height: 660)),
             ("8-styles", { Navigation.shared.tab = .styles }, home, NSSize(width: 980, height: 660)),
@@ -432,6 +252,7 @@ enum Snapshot {
         for (name, prepare, view, size) in shots {
             prepare()
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+            window.appearance = appearance
             window.contentView = NSHostingView(rootView: view())
             RunLoop.main.run(until: .now + 0.6) // let SwiftUI and the AppKit-backed lists lay out
             guard let content = window.contentView, let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { continue }
@@ -479,10 +300,17 @@ if let index = CommandLine.arguments.firstIndex(of: "--test-update"), index + 2 
 if CommandLine.arguments.contains("--pill-test") {
     MainActor.assumeIsolated {
         _ = NSApplication.shared
-        for (text, style) in [("", HUD.Style.listening), ("Writing…", .progress), ("Done · ⌘Z to undo", .done)] {
-            HUD.show(text, style)
+        let states: [(String, () -> Void)] = [
+            ("listening", { HUD.listen(.dictate, since: .now) }),
+            ("hands-free", { HUD.listen(.handsFree, since: .now) }),
+            ("command", { HUD.listen(.command, since: .now) }),
+            ("Writing…", { HUD.show("Writing…", .progress) }),
+            ("Done · ⌘Z to undo", { HUD.show("Done · ⌘Z to undo", .done) }),
+        ]
+        for (name, show) in states {
+            show()
             let frame = HUD.shownFrame ?? .zero
-            print("\(text): \(Int(frame.width))×\(Int(frame.height)) at \(Int(frame.minX)),\(Int(frame.minY))")
+            print("\(name): \(Int(frame.width))×\(Int(frame.height)) at \(Int(frame.minX)),\(Int(frame.minY))")
             precondition(frame.width > 40 && frame.height > 20, "pill is invisible")
             RunLoop.main.run(until: Date() + 1.5) // long enough to look at it
         }
