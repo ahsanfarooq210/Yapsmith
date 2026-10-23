@@ -136,18 +136,21 @@ enum TextBridge {
     }
 }
 
-/// Small pill near the bottom of the screen: listening, progress, results and errors.
+/// Small pill docked to an edge of the screen: listening, progress, results and errors.
 @MainActor
 enum HUD {
     enum Style { case progress, done, error }
+    /// Like Wispr Flow's flow bar: the pill only sits bottom centre or middle of the left or right edge.
+    enum Edge: String, CaseIterable { case bottom, left, right }
     private static var panel: NSPanel?
     private static var hideTask: Task<Void, Never>?
-    private static var placing = false // our own setFrame, not the user dragging
+    private static var resting = false // showing the dash, which turns upright on a side edge
+    private nonisolated static let gap: CGFloat = 12 // panel to screen edge, clear of the Dock and menu bar
 
-    /// Where the user dragged the pill: its bottom centre. Nil until they move it.
-    private static var savedSpot: NSPoint? {
-        get { UserDefaults.standard.string(forKey: "pillSpot").map(NSPointFromString) }
-        set { UserDefaults.standard.set(newValue.map(NSStringFromPoint), forKey: "pillSpot") }
+    /// The edge the user dragged the pill to.
+    private static var edge: Edge {
+        get { UserDefaults.standard.string(forKey: "pillEdge").flatMap(Edge.init) ?? .bottom }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "pillEdge") }
     }
 
     static func show(_ text: String, _ style: Style) {
@@ -181,6 +184,7 @@ enum HUD {
             return
         }
         present(.rest, hideAfter: nil)
+        resting = true
     }
 
     private static func present(_ content: Pill.Content, hideAfter seconds: Double?) {
@@ -189,19 +193,12 @@ enum HUD {
 
     private static func place(_ view: DragView, hideAfter seconds: Double?) {
         hideTask?.cancel()
+        resting = false
         let panel = panel ?? makePanel()
         self.panel = panel
         let size = view.frame.size // before it becomes the content view, which resizes it to the panel's old size
         panel.contentView = view
-        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
-        // The dragged spot wins while it's still on a connected screen; otherwise bottom centre of the screen in use.
-        let spot = savedSpot.flatMap { point in NSScreen.screens.contains { $0.frame.contains(point) } ? point : nil }
-            ?? screen.map { NSPoint(x: $0.visibleFrame.midX, y: $0.visibleFrame.minY + 60) }
-        if let spot {
-            placing = true
-            panel.setFrame(NSRect(x: spot.x - size.width / 2, y: spot.y, width: size.width, height: size.height), display: true)
-            placing = false
-        }
+        if let screen = mouseScreen { panel.setFrame(frame(size, edge, in: screen.visibleFrame), display: true) }
         panel.orderFrontRegardless()
         guard let seconds else { return }
         hideTask = Task {
@@ -213,6 +210,44 @@ enum HUD {
     /// The pill's frame while it's on screen; for `--pill-test`.
     static var shownFrame: NSRect? { panel?.isVisible == true ? panel?.frame : nil }
 
+    private static var mouseScreen: NSScreen? { NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main }
+
+    /// Where a pill of `size` docks: bottom centre, or vertically centred on a side, within `area` (a screen's visible frame).
+    nonisolated static func frame(_ size: NSSize, _ edge: Edge, in area: NSRect) -> NSRect {
+        let origin = switch edge {
+        case .bottom: NSPoint(x: area.midX - size.width / 2, y: area.minY + gap)
+        case .left: NSPoint(x: area.minX + gap, y: area.midY - size.height / 2)
+        case .right: NSPoint(x: area.maxX - gap - size.width, y: area.midY - size.height / 2)
+        }
+        return NSRect(origin: origin, size: size)
+    }
+
+    /// The edge whose docked spot is closest to `point`, as Wispr picks one when the bar is dropped.
+    nonisolated static func nearestEdge(to point: NSPoint, size: NSSize, in area: NSRect) -> Edge {
+        Edge.allCases.min { a, b in
+            let (fa, fb) = (frame(size, a, in: area), frame(size, b, in: area))
+            return hypot(fa.midX - point.x, fa.midY - point.y) < hypot(fb.midX - point.x, fb.midY - point.y)
+        }!
+    }
+
+    /// Dropped after a drag: glide to the nearest edge, like Wispr's return animation.
+    private static func drop() {
+        guard let panel, let screen = mouseScreen else { return }
+        edge = nearestEdge(to: NSEvent.mouseLocation, size: panel.frame.size, in: screen.visibleFrame)
+        // Blocks until it lands, so a still-running animation can't undo the redraw below.
+        panel.setFrame(frame(panel.frame.size, edge, in: screen.visibleFrame), display: true, animate: true)
+        if resting { hide() } // redraw the dash upright or flat for its new edge
+    }
+
+    /// Keeps the pill on the screen with the mouse: a jump to another screen snaps, a small shift (the Dock resizing) glides.
+    private static func follow() {
+        guard let panel, panel.isVisible, let screen = mouseScreen else { return }
+        let target = frame(panel.frame.size, edge, in: screen.visibleFrame)
+        guard target != panel.frame else { return }
+        let glide = abs(target.minX - panel.frame.minX) < 100 && abs(target.minY - panel.frame.minY) < 100
+        panel.setFrame(target, display: true, animate: glide)
+    }
+
     private static func makePanel() -> NSPanel {
         let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.level = .statusBar
@@ -220,16 +255,13 @@ enum HUD {
         panel.isOpaque = false
         panel.hasShadow = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: panel, queue: .main) { _ in
-            MainActor.assumeIsolated {
-                guard !placing else { return }
-                savedSpot = NSPoint(x: panel.frame.midX, y: panel.frame.minY)
-            }
-        }
+        // ponytail: polls every 400 ms like Wispr does; a global mouse-moved monitor would skip the idle wakeups.
+        // Default run loop mode, so it pauses while the user is dragging the pill.
+        Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { _ in MainActor.assumeIsolated { follow() } }
         return panel
     }
 
-    /// Covers the pill so every click drags the window, or runs `onClick`. SwiftUI's own views would swallow the click.
+    /// Covers the pill so every click drags it to an edge, or runs `onClick`. SwiftUI's own views would swallow the click.
     private final class DragView: NSView {
         private let onClick: (() -> Void)?
         init(_ content: NSView, onClick: (() -> Void)? = nil) {
@@ -242,7 +274,17 @@ enum HUD {
         required init?(coder: NSCoder) { nil }
         override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(point) ? self : nil }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-        override func mouseDown(with event: NSEvent) { if let onClick { onClick() } else { window?.performDrag(with: event) } }
+        override func mouseDown(with event: NSEvent) {
+            if let onClick { return onClick() }
+            guard let window else { return }
+            let start = NSEvent.mouseLocation, origin = window.frame.origin
+            window.trackEvents(matching: [.leftMouseDragged, .leftMouseUp], timeout: .infinity, mode: .eventTracking) { event, stop in
+                guard event?.type == .leftMouseDragged else { stop.pointee = true; return }
+                let mouse = NSEvent.mouseLocation
+                window.setFrameOrigin(NSPoint(x: origin.x + mouse.x - start.x, y: origin.y + mouse.y - start.y))
+            }
+            HUD.drop()
+        }
     }
 
     /// A small dark capsule like Wispr Flow's: a live waveform while listening, a word or two otherwise.
@@ -258,9 +300,10 @@ enum HUD {
 
         var body: some View {
             if case .rest = content {
-                // Resting dash: always there, drag it to move the pill. The padding makes it easy to grab.
+                // Resting dash: always there, drag it to move the pill. Upright on a side edge; the padding makes it easy to grab.
+                let upright = HUD.edge != .bottom
                 Capsule().fill(.black.opacity(0.55)).overlay(Capsule().strokeBorder(.white.opacity(0.4)))
-                    .frame(width: 40, height: 7).padding(6)
+                    .frame(width: upright ? 7 : 40, height: upright ? 40 : 7).padding(6)
             } else {
                 capsule
             }

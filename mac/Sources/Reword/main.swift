@@ -192,6 +192,11 @@ enum SelfTest {
                                     context: nil, characters: "r", charactersIgnoringModifiers: "r", isARepeat: false, keyCode: 15)!
         precondition(Hotkeys.shortcut(from: bare) == nil, "a key without modifiers would hijack typing")
         precondition(Library.appName("\u{200E}WhatsApp") == "WhatsApp", "invisible marks in app names")
+        let screen = NSRect(x: 0, y: 25, width: 1440, height: 850), dash = NSSize(width: 52, height: 19)
+        precondition(HUD.frame(dash, .bottom, in: screen) == NSRect(x: 694, y: 37, width: 52, height: 19), "bottom centre, above the Dock")
+        precondition(HUD.nearestEdge(to: NSPoint(x: 900, y: 120), size: dash, in: screen) == .bottom)
+        precondition(HUD.nearestEdge(to: NSPoint(x: 60, y: 500), size: dash, in: screen) == .left)
+        precondition(HUD.nearestEdge(to: NSPoint(x: 1400, y: 300), size: dash, in: screen) == .right, "pill drops on the nearest edge")
         precondition(Cleanup.quickClean("um so the deploy is late new line thanks") == "So the deploy is late\nThanks")
         precondition(Cleanup.quickClean("hello comma how are you question mark") == "Hello, how are you?")
         precondition(Cleanup.quickClean("the trial period ends") == "The trial period ends", "\"period\" is a normal word")
