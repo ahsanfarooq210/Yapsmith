@@ -165,11 +165,32 @@ enum HUD {
         present(.listening(mode, since: start), hideAfter: nil)
     }
 
+    /// Dictation with no text box to type into: the text in a card, one click to copy (Wispr's "dynamic island").
+    static func offer(_ text: String) {
+        place(DragView(NSHostingView(rootView: CopyCard(text: text))) {
+            TextBridge.copy(text)
+            show("Copied", .done)
+        }, hideAfter: 20)
+    }
+
+    /// Back to the resting dash. Dragging the dash chooses where the pill appears, like Wispr Flow's.
+    static func hide() {
+        guard Settings.shared.showRestingBar else {
+            hideTask?.cancel()
+            panel?.orderOut(nil)
+            return
+        }
+        present(.rest, hideAfter: nil)
+    }
+
     private static func present(_ content: Pill.Content, hideAfter seconds: Double?) {
+        place(DragView(NSHostingView(rootView: Pill(content: content, meter: .shared))), hideAfter: seconds)
+    }
+
+    private static func place(_ view: DragView, hideAfter seconds: Double?) {
         hideTask?.cancel()
         let panel = panel ?? makePanel()
         self.panel = panel
-        let view = DragView(NSHostingView(rootView: Pill(content: content, meter: .shared)))
         let size = view.frame.size // before it becomes the content view, which resizes it to the panel's old size
         panel.contentView = view
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
@@ -185,17 +206,12 @@ enum HUD {
         guard let seconds else { return }
         hideTask = Task {
             try? await Task.sleep(for: .seconds(seconds))
-            if !Task.isCancelled { panel.orderOut(nil) }
+            if !Task.isCancelled { hide() }
         }
     }
 
     /// The pill's frame while it's on screen; for `--pill-test`.
     static var shownFrame: NSRect? { panel?.isVisible == true ? panel?.frame : nil }
-
-    static func hide() {
-        hideTask?.cancel()
-        panel?.orderOut(nil)
-    }
 
     private static func makePanel() -> NSPanel {
         let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -213,9 +229,11 @@ enum HUD {
         return panel
     }
 
-    /// Covers the pill so every click drags the window. SwiftUI's own views would swallow the click and refuse to move it.
+    /// Covers the pill so every click drags the window, or runs `onClick`. SwiftUI's own views would swallow the click.
     private final class DragView: NSView {
-        init(_ content: NSView) {
+        private let onClick: (() -> Void)?
+        init(_ content: NSView, onClick: (() -> Void)? = nil) {
+            self.onClick = onClick
             super.init(frame: NSRect(origin: .zero, size: content.fittingSize))
             content.frame = bounds
             content.autoresizingMask = [.width, .height]
@@ -224,12 +242,13 @@ enum HUD {
         required init?(coder: NSCoder) { nil }
         override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(point) ? self : nil }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-        override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
+        override func mouseDown(with event: NSEvent) { if let onClick { onClick() } else { window?.performDrag(with: event) } }
     }
 
     /// A small dark capsule like Wispr Flow's: a live waveform while listening, a word or two otherwise.
     private struct Pill: View {
         enum Content {
+            case rest // the idle dash
             case listening(Dictation.Mode, since: Date)
             case message(String, Style)
         }
@@ -238,8 +257,19 @@ enum HUD {
         @ObservedObject var meter: Meter
 
         var body: some View {
+            if case .rest = content {
+                // Resting dash: always there, drag it to move the pill. The padding makes it easy to grab.
+                Capsule().fill(.black.opacity(0.55)).overlay(Capsule().strokeBorder(.white.opacity(0.4)))
+                    .frame(width: 40, height: 7).padding(6)
+            } else {
+                capsule
+            }
+        }
+
+        private var capsule: some View {
             HStack(spacing: 8) {
                 switch content {
+                case .rest: EmptyView()
                 case .listening(let mode, let start):
                     if mode == .command {
                         Image(systemName: "sparkles").font(.system(size: 12, weight: .semibold)).foregroundStyle(UI.accentText)
@@ -293,6 +323,29 @@ enum HUD {
                 .animation(.easeOut(duration: 0.08), value: meter.level)
             }
         }
+    }
+}
+
+/// What was dictated when no text box had focus, with a Copy button. The whole card is the click target.
+private struct CopyCard: View {
+    let text: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(text).font(.system(size: 13)).foregroundStyle(UI.ink).lineLimit(6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack {
+                Text("No text box was selected").font(.system(size: 11)).foregroundStyle(UI.secondary)
+                Spacer()
+                Label("Copy", systemImage: "doc.on.doc").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 12).padding(.vertical, 5).background(Capsule().fill(UI.accent))
+            }
+        }
+        .padding(14)
+        .frame(width: 380)
+        .background(RoundedRectangle(cornerRadius: 16).fill(.black.opacity(0.96)))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.white.opacity(0.12)))
+        .fixedSize(horizontal: false, vertical: true)
+        .environment(\.colorScheme, .dark) // dark in both appearances, like the pill
     }
 }
 

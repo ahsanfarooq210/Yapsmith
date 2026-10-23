@@ -49,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         Hotkeys.run = { id in Task { await AppDelegate.perform(id) } }
         Hotkeys.apply()
         VoiceKeys.install()
+        HUD.hide() // the resting dash, where the pill will appear
         Task { try? await Dictation.shared.prepare() } // warm the speech model so the first fn press is instant
 
         Task {
@@ -215,6 +216,10 @@ enum SelfTest {
         precondition(WordDiff.diff("hello there", "Hello there.").allSatisfy { $0.change == .same }, "case and punctuation aren't changes")
         precondition(WordDiff.diff("kal 5 baje", "Kal 6 baje.").map(\.change) == [.same, .removed, .added, .same])
         precondition(WordDiff.diff("", "hi").map(\.change) == [.added] && WordDiff.diff("hi", "").map(\.change) == [.removed])
+        let write = Rewriter.systemPrompt(.custom("reply to Ali"), length: .same, count: 3, notes: "", hasText: false)
+        precondition(write.contains("reply to Ali") && !write.contains("only rewrite"), "nothing selected: write it")
+        precondition(!Rewriter.systemPrompt(.custom("answer this"), length: .same, count: 1, notes: "").contains("Never answer"), "custom does what it says")
+        precondition(Rewriter.systemPrompt(Action.rewrite[0], length: .same, count: 1, notes: "").contains("only rewrite"), "presets stay rewrites")
         print("self-test passed")
     }
 }
@@ -301,17 +306,19 @@ if CommandLine.arguments.contains("--pill-test") {
     MainActor.assumeIsolated {
         _ = NSApplication.shared
         let states: [(String, () -> Void)] = [
+            ("rest", { HUD.hide() }),
             ("listening", { HUD.listen(.dictate, since: .now) }),
             ("hands-free", { HUD.listen(.handsFree, since: .now) }),
             ("command", { HUD.listen(.command, since: .now) }),
             ("Writing…", { HUD.show("Writing…", .progress) }),
             ("Done · ⌘Z to undo", { HUD.show("Done · ⌘Z to undo", .done) }),
+            ("copy card", { HUD.offer("Kal 6 baje milte hain, aur report bhi saath le aana.") }),
         ]
         for (name, show) in states {
             show()
             let frame = HUD.shownFrame ?? .zero
             print("\(name): \(Int(frame.width))×\(Int(frame.height)) at \(Int(frame.minX)),\(Int(frame.minY))")
-            precondition(frame.width > 40 && frame.height > 20, "pill is invisible")
+            precondition(frame.width > 40 && frame.height > 15, "pill is invisible")
             RunLoop.main.run(until: Date() + 1.5) // long enough to look at it
         }
         HUD.hide()

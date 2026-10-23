@@ -27,11 +27,13 @@ final class Palette: ObservableObject {
     private var panel: PalettePanel?
     @Published var sourceApp = ""
 
+    /// Nothing selected: the palette writes new text at the cursor instead of rewriting.
+    var isWriting: Bool { source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
     func open() async {
-        guard KeyGate.allow("Rewriting") else { return }
+        guard KeyGate.allow("Rewriting"), Self.trusted() else { return }
         sourceApp = Self.frontApp
-        guard let text = await Self.grabSelection() else { return }
-        source = text
+        source = await TextBridge.copySelection() ?? ""
         versions = []
         error = nil
         instruction = ""
@@ -91,7 +93,7 @@ final class Palette: ObservableObject {
         Task {
             try? await Task.sleep(for: .milliseconds(80)) // let focus return to the app before pasting
             await TextBridge.paste(text)
-            HUD.show("Replaced · ⌘Z to undo", .done)
+            HUD.show(isWriting ? "Inserted · ⌘Z to undo" : "Replaced · ⌘Z to undo", .done)
         }
     }
 
@@ -122,11 +124,16 @@ final class Palette: ObservableObject {
     func back() { versions = []; error = nil }
     func close() { panel?.close() }
 
-    private static func grabSelection() async -> String? {
+    private static func trusted() -> Bool {
         guard TextBridge.isTrusted(prompt: true) else {
             HUD.show("Allow Reword in Privacy & Security › Accessibility", .error)
-            return nil
+            return false
         }
+        return true
+    }
+
+    private static func grabSelection() async -> String? {
+        guard trusted() else { return nil }
         guard let text = await TextBridge.copySelection(), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             HUD.show("Select some text first", .error)
             return nil
@@ -189,7 +196,9 @@ struct PaletteView: View {
     private var actions: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
-                instructionField(placeholder: "Tell it what to do… “sound confident but polite”", size: 16)
+                instructionField(placeholder: palette.isWriting
+                    ? "What should I write? “a polite reply saying I'll be 10 minutes late”"
+                    : "Tell it what to do… “reply saying yes”, “sound confident but polite”", size: 16)
                 KeyCap("esc")
             }
             .padding(.leading, 18).padding(.trailing, 16).frame(height: 56)
@@ -197,10 +206,17 @@ struct PaletteView: View {
             HStack(alignment: .top, spacing: 10) {
                 if !palette.sourceApp.isEmpty { AppIcon(name: palette.sourceApp, size: 22) }
                 VStack(alignment: .leading, spacing: 2) {
-                    let words = palette.source.split(whereSeparator: \.isWhitespace).count
-                    Text(palette.sourceApp.isEmpty ? "Selected · \(words) words" : "From \(palette.sourceApp) · \(words) words")
-                        .font(.system(size: 12)).foregroundStyle(UI.secondary)
-                    Text("“\(palette.source)”").font(.system(size: 13)).foregroundStyle(UI.ink.opacity(0.85)).lineLimit(1)
+                    if palette.isWriting {
+                        Text(palette.sourceApp.isEmpty ? "Write · nothing selected" : "Write in \(palette.sourceApp) · nothing selected")
+                            .font(.system(size: 12)).foregroundStyle(UI.secondary)
+                        Text("Say what you want and Reword writes it where your cursor is.")
+                            .font(.system(size: 13)).foregroundStyle(UI.ink.opacity(0.85)).lineLimit(1)
+                    } else {
+                        let words = palette.source.split(whereSeparator: \.isWhitespace).count
+                        Text(palette.sourceApp.isEmpty ? "Selected · \(words) words" : "From \(palette.sourceApp) · \(words) words")
+                            .font(.system(size: 12)).foregroundStyle(UI.secondary)
+                        Text("“\(palette.source)”").font(.system(size: 13)).foregroundStyle(UI.ink.opacity(0.85)).lineLimit(1)
+                    }
                 }
             }
             .padding(.horizontal, 18).padding(.vertical, 12)
@@ -209,7 +225,20 @@ struct PaletteView: View {
             divider
             if palette.busy {
                 Spacer()
-                HStack { Spacer(); ProgressView().tint(.white); Text("Rewriting…").foregroundStyle(UI.secondary); Spacer() }
+                HStack { Spacer(); ProgressView().tint(.white); Text(palette.isWriting ? "Writing…" : "Rewriting…").foregroundStyle(UI.secondary); Spacer() }
+                Spacer()
+            } else if palette.isWriting {
+                // The rewrite actions need text to work on; with none, the request box is the whole palette.
+                VStack(alignment: .leading, spacing: 8) {
+                    if let error = palette.error { errorRow(error) }
+                    label("Try")
+                    ForEach(["Reply to Ali that the meeting moved to Friday", "Write a short thank-you note to the team",
+                             "Client ko email likho ke invoice kal tak bhej dunga"], id: \.self) { example in
+                        Button("“\(example)”") { palette.instruction = example; palette.refine() }
+                            .buttonStyle(.plain).font(.system(size: 13)).foregroundStyle(UI.secondary)
+                    }
+                }
+                .padding(18)
                 Spacer()
             } else {
                 ScrollView {
@@ -282,7 +311,7 @@ struct PaletteView: View {
                 Spacer()
                 Button("Copy") { palette.copy(palette.versions[palette.selected]) }
                     .keyboardShortcut("c", modifiers: .command)
-                Button("Replace text") { palette.replace(with: palette.versions[palette.selected]) }
+                Button(palette.isWriting ? "Insert" : "Replace text") { palette.replace(with: palette.versions[palette.selected]) }
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent).tint(UI.accent)
             }

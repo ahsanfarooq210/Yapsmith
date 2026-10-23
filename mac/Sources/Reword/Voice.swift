@@ -232,6 +232,11 @@ final class Dictation {
         switch mode {
         case .dictate, .handsFree:
             let text = await Cleanup.withSnippets(raw, Library.shared.snippets) { await Cleanup.run($0, app: app, fieldText: fieldText) }
+            guard FocusedField.canType else {
+                Log.add("No text box focused: offered to copy")
+                History.shared.add(action: "Dictation", app: app, original: raw, result: text, kind: "voice", seconds: seconds)
+                return HUD.offer(text)
+            }
             let before = FocusedField.current()?.text ?? ""
             await TextBridge.paste(text)
             Log.add("Typed: \(text)")

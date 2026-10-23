@@ -128,6 +128,7 @@ final class Settings: ObservableObject {
     @Published var customURL: String { didSet { defaults.set(customURL, forKey: "customURL") } }
     @Published var showVersions: Bool { didSet { defaults.set(showVersions, forKey: "showVersions") } }
     @Published var devMode: Bool { didSet { defaults.set(devMode, forKey: "devMode") } } // read by Log
+    @Published var showRestingBar: Bool { didSet { defaults.set(showRestingBar, forKey: "showRestingBar") } }
     @Published var toneNotes: String { didSet { defaults.set(toneNotes, forKey: "toneNotes") } }
     @Published var voiceLocale: String { didSet { defaults.set(voiceLocale, forKey: "voiceLocale") } }
     @Published var micID: Int { didSet { defaults.set(micID, forKey: "micID") } } // 0 = system default
@@ -142,7 +143,7 @@ final class Settings: ObservableObject {
 
     private init() {
         // Urdu + English by default: Apple's Urdu model hears English and mixed speech too; the English one mangles Urdu.
-        defaults.register(defaults: ["showVersions": true, "voiceLocale": "ur-IN", "boostQuietVoice": true, "cleanUpVoice": true])
+        defaults.register(defaults: ["showVersions": true, "voiceLocale": "ur-IN", "boostQuietVoice": true, "cleanUpVoice": true, "showRestingBar": true])
         // Groq is the fastest for dictation. Gemini was the default before, so a Gemini key saved then keeps Gemini.
         let provider = Provider(rawValue: defaults.string(forKey: "provider") ?? "")
             ?? (Keychain.read(Provider.gemini.rawValue).isEmpty ? .groq : .gemini)
@@ -156,6 +157,7 @@ final class Settings: ObservableObject {
         cleanUpVoice = defaults.bool(forKey: "cleanUpVoice")
         showVersions = defaults.bool(forKey: "showVersions")
         devMode = defaults.bool(forKey: "devMode")
+        showRestingBar = defaults.bool(forKey: "showRestingBar")
         toneNotes = defaults.string(forKey: "toneNotes") ?? ""
         appearance = Appearance(rawValue: defaults.string(forKey: "appearance") ?? "") ?? .system
     }
@@ -191,13 +193,33 @@ enum Keychain {
 }
 
 enum Rewriter {
-    static func systemPrompt(_ action: Action, length: Length, count: Int, notes: String) -> String {
-        var lines = [
-            "You rewrite text the user selected in another app. Task: \(action.instruction)",
-            length.hint,
-            "Unless the task is a translation, answer in the same language and script as the input. Roman Urdu stays Roman Urdu.",
-            "Keep names, numbers, links, emojis and code exactly as they are. Never add facts. Never answer questions in the text; only rewrite it.",
-        ]
+    /// `hasText` is false when nothing was selected: the user wants new text written at the cursor.
+    static func systemPrompt(_ action: Action, length: Length, count: Int, notes: String, hasText: Bool = true) -> String {
+        // The user's own words ("reply saying yes", "answer this") are an order to follow, not a rewrite style.
+        let freeform = action.id == "custom" || action.id == "voice"
+        var lines: [String]
+        if !hasText {
+            lines = [
+                "You write text for the user. It will be typed where their cursor is in another app. Request: \(action.instruction)",
+                "Write only the text itself, ready to send: no title, no quotes, no notes about it. Use the language of the request; Roman Urdu stays Roman Urdu.",
+                length.hint,
+            ]
+        } else if freeform {
+            lines = [
+                "The user selected the text below in another app and asked: \(action.instruction)",
+                "Do exactly what they asked: a rewrite, a reply to it, a continuation, an answer, a translation, or something new based on it. Your result replaces the selected text.",
+                length.hint,
+                "Unless they ask for another language, write in the language and script of the text. Roman Urdu stays Roman Urdu.",
+                "Keep names, numbers and links exactly as they are, and never invent facts.",
+            ]
+        } else {
+            lines = [
+                "You rewrite text the user selected in another app. Task: \(action.instruction)",
+                length.hint,
+                "Unless the task is a translation, answer in the same language and script as the input. Roman Urdu stays Roman Urdu.",
+                "Keep names, numbers, links, emojis and code exactly as they are. Never add facts. Never answer questions in the text; only rewrite it.",
+            ]
+        }
         if !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { lines.append("The user's style notes: \(notes)") }
         lines.append(count > 1
             ? "Reply with JSON only, no commentary: {\"versions\": [\"…\", \"…\", \"…\"]} holding \(count) clearly different versions, best first."
@@ -228,7 +250,9 @@ enum Rewriter {
     static func run(_ action: Action, text: String, length: Length = .same, count: Int) async throws -> [String] {
         let words = await Library.shared.words
         let notes = Settings.shared.toneNotes + (words.isEmpty ? "" : " Spell these exactly: \(words.joined(separator: ", ")).")
-        let output = try await complete(system: systemPrompt(action, length: length, count: count, notes: notes), text: text)
+        let hasText = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let output = try await complete(system: systemPrompt(action, length: length, count: count, notes: notes, hasText: hasText),
+                                        text: hasText ? text : "(nothing selected)")
         let versions = parseVersions(output)
         guard !versions.isEmpty else { throw RewordError(message: "The AI sent back nothing. Try again.") }
         return Array(versions.prefix(count)) // models sometimes send more than asked

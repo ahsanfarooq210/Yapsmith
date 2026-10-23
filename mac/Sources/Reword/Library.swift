@@ -100,6 +100,22 @@ enum FocusedField {
         return (field, text)
     }
 
+    /// Whether the focused element takes typing. When it doesn't, a paste would go nowhere.
+    static var canType: Bool {
+        let system = AXUIElementCreateSystemWide()
+        var focused: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+              let element = focused, CFGetTypeID(element) == AXUIElementGetTypeID() else { return false }
+        let field = element as! AXUIElement
+        var role: CFTypeRef?
+        AXUIElementCopyAttributeValue(field, kAXRoleAttribute as CFString, &role)
+        if let role = role as? String, [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole, "AXSearchField"].contains(role) { return true }
+        var settable = DarwinBoolean(false)
+        if AXUIElementIsAttributeSettable(field, kAXValueAttribute as CFString, &settable) == .success, settable.boolValue { return true }
+        var ancestor: CFTypeRef? // set on editable web content, whose role is often just a group
+        return AXUIElementCopyAttributeValue(field, "AXEditableAncestor" as CFString, &ancestor) == .success
+    }
+
     static func textBeforeCursor(limit: Int = 400) -> String? {
         guard let (field, text) = current(), !text.isEmpty else { return nil }
         var rangeValue: CFTypeRef?

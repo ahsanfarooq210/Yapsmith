@@ -118,6 +118,10 @@ struct SettingsView: View {
 
                 section("Behavior") {
                     RowGroup {
+                        FormRow(title: "Show the resting bar", detail: "A small bar marks where the pill appears; drag it to move the pill") {
+                            Toggle("Show the resting bar", isOn: $settings.showRestingBar).toggleStyle(.switch).labelsHidden()
+                                .onChange(of: settings.showRestingBar) { HUD.hide() } // show or remove it right away
+                        }
                         FormRow(title: "Show 3 versions in the palette", detail: "Off: the first result replaces your text right away") {
                             Toggle("Show 3 versions in the palette", isOn: $settings.showVersions).toggleStyle(.switch).labelsHidden()
                         }
