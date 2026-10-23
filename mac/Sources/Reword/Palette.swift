@@ -1,17 +1,6 @@
 import AppKit
 import SwiftUI
 
-enum Theme {
-    static let panel = Color(red: 0.118, green: 0.122, blue: 0.141)
-    static let raised = Color(red: 0.165, green: 0.173, blue: 0.2)
-    static let border = Color(red: 0.204, green: 0.212, blue: 0.239)
-    static let selected = Color(red: 0.173, green: 0.208, blue: 0.314)
-    static let accent = Color(red: 0.431, green: 0.549, blue: 1)
-    static let text = Color(red: 0.949, green: 0.953, blue: 0.961)
-    static let secondary = Color(red: 0.639, green: 0.655, blue: 0.69)
-    static let danger = Color(red: 1, green: 0.541, blue: 0.478)
-}
-
 /// Borderless panels refuse key status by default; the palette needs it for typing.
 final class PalettePanel: NSPanel {
     override var canBecomeKey: Bool { true }
@@ -36,7 +25,7 @@ final class Palette: ObservableObject {
     @Published var instruction = ""
     @Published var lastAction: Action?
     private var panel: PalettePanel?
-    private var sourceApp = ""
+    @Published var sourceApp = ""
 
     func open() async {
         guard KeyGate.allow("Rewriting") else { return }
@@ -108,8 +97,7 @@ final class Palette: ObservableObject {
 
     func copy(_ text: String) {
         record(text)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+        TextBridge.copy(text)
         close()
         HUD.show("Copied", .done)
     }
@@ -180,16 +168,19 @@ struct PaletteView: View {
     @ObservedObject var settings: Settings
     @FocusState private var focused: Bool
 
+    private let columns = [GridItem(.flexible(), spacing: 2), GridItem(.flexible())]
+
     var body: some View {
         VStack(spacing: 0) {
             if palette.versions.isEmpty { actions } else { results }
             footer
         }
         .frame(width: 600, height: 560, alignment: .top)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Theme.panel))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.border))
+        .background(RoundedRectangle(cornerRadius: 14).fill(UI.surface))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(UI.border))
         .clipShape(RoundedRectangle(cornerRadius: 14))
-        .foregroundStyle(Theme.text)
+        .foregroundStyle(UI.ink)
+        .environment(\.colorScheme, .dark) // dark in both appearances, like the pill
         .onAppear { focused = true }
     }
 
@@ -197,39 +188,51 @@ struct PaletteView: View {
 
     private var actions: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
-                label("Selected · \(palette.source.split(whereSeparator: \.isWhitespace).count) words")
-                Text("“\(palette.source)”").font(.system(size: 13)).foregroundStyle(Theme.secondary).lineLimit(2)
+            HStack(spacing: 12) {
+                instructionField(placeholder: "Tell it what to do… “sound confident but polite”", size: 16)
+                KeyCap("esc")
             }
-            .padding(.horizontal, 18).padding(.vertical, 14)
-            Divider().overlay(Theme.border)
-            instructionField(placeholder: "Tell it what to do… “sound confident but polite”")
-            Divider().overlay(Theme.border)
+            .padding(.leading, 18).padding(.trailing, 16).frame(height: 56)
+            divider
+            HStack(alignment: .top, spacing: 10) {
+                if !palette.sourceApp.isEmpty { AppIcon(name: palette.sourceApp, size: 22) }
+                VStack(alignment: .leading, spacing: 2) {
+                    let words = palette.source.split(whereSeparator: \.isWhitespace).count
+                    Text(palette.sourceApp.isEmpty ? "Selected · \(words) words" : "From \(palette.sourceApp) · \(words) words")
+                        .font(.system(size: 12)).foregroundStyle(UI.secondary)
+                    Text("“\(palette.source)”").font(.system(size: 13)).foregroundStyle(UI.ink.opacity(0.85)).lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 18).padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(UI.subtle)
+            divider
             if palette.busy {
                 Spacer()
-                HStack { Spacer(); ProgressView().tint(.white); Text("Rewriting…").foregroundStyle(Theme.secondary); Spacer() }
+                HStack { Spacer(); ProgressView().tint(.white); Text("Rewriting…").foregroundStyle(UI.secondary); Spacer() }
                 Spacer()
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 4) {
                         if let error = palette.error { errorRow(error) }
-                        label("Rewrite").padding(.horizontal, 10).padding(.top, 8)
-                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 2), GridItem(.flexible())], spacing: 2) {
+                        label("Rewrite").padding(.horizontal, 8).padding(.top, 6)
+                        LazyVGrid(columns: columns, spacing: 2) {
                             ForEach(Array(Action.rewrite.enumerated()), id: \.element) { index, action in
                                 actionRow(action, shortcut: index + 1)
                             }
                         }
-                        label("Tone").padding(.horizontal, 10).padding(.top, 10)
-                        FlowRow(items: Action.tones) { tone in
-                            Button(tone.title) { palette.run(tone) }
-                                .buttonStyle(.plain).font(.system(size: 13))
-                                .padding(.horizontal, 12).padding(.vertical, 7)
-                                .background(Capsule().fill(Theme.raised))
-                                .overlay(Capsule().stroke(Theme.border))
+                        label("Tone").padding(.horizontal, 8).padding(.top, 12)
+                        FlowLayout(spacing: 6) {
+                            ForEach(Action.tones) { tone in
+                                Button(tone.title) { palette.run(tone) }
+                                    .buttonStyle(.plain).font(.system(size: 13))
+                                    .padding(.horizontal, 12).frame(height: 30)
+                                    .pill(UI.subtle, border: UI.border)
+                            }
                         }
-                        .padding(.horizontal, 10)
-                        label("Language").padding(.horizontal, 10).padding(.top, 10)
-                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 2), GridItem(.flexible())], spacing: 2) {
+                        .padding(.horizontal, 8)
+                        label("Translate").padding(.horizontal, 8).padding(.top, 12)
+                        LazyVGrid(columns: columns, spacing: 2) {
                             ForEach(Action.languages) { actionRow($0, shortcut: nil) }
                         }
                     }
@@ -244,8 +247,8 @@ struct PaletteView: View {
     private var results: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
-                Button { palette.back() } label: { Image(systemName: "chevron.left") }
-                    .buttonStyle(.plain).frame(width: 28, height: 28).background(RoundedRectangle(cornerRadius: 7).fill(Theme.raised))
+                Button { palette.back() } label: { Image(systemName: "chevron.left").frame(width: 32, height: 32).contentShape(Rectangle()) }
+                    .buttonStyle(.plain).background(RoundedRectangle(cornerRadius: 8).fill(UI.subtle))
                     .accessibilityLabel("Back to actions")
                 Text(palette.lastAction?.title ?? "Result").font(.system(size: 15, weight: .semibold))
                 Spacer()
@@ -255,8 +258,8 @@ struct PaletteView: View {
                 .pickerStyle(.segmented).labelsHidden().frame(width: 210)
                 .onChange(of: palette.length) { palette.retry() }
             }
-            .padding(.horizontal, 18).padding(.vertical, 12)
-            Divider().overlay(Theme.border)
+            .padding(.horizontal, 14).frame(height: 56)
+            divider
             ScrollView {
                 VStack(spacing: 10) {
                     if let error = palette.error { errorRow(error) }
@@ -267,15 +270,21 @@ struct PaletteView: View {
                 .padding(14)
                 .opacity(palette.busy ? 0.4 : 1)
             }
-            instructionField(placeholder: "Refine… “mention I'll send the deck first”")
-            HStack {
-                Button("↻ Try again") { palette.retry() }.buttonStyle(.plain).foregroundStyle(Theme.secondary)
+            divider
+            HStack(spacing: 12) {
+                instructionField(placeholder: "Refine… “mention I'll send the deck first”", size: 14)
+                KeyCap("↵")
+            }
+            .padding(.horizontal, 18).frame(height: 48)
+            divider
+            HStack(spacing: 8) {
+                Button("Try again") { palette.retry() }.buttonStyle(.plain).foregroundStyle(UI.secondary)
                 Spacer()
                 Button("Copy") { palette.copy(palette.versions[palette.selected]) }
                     .keyboardShortcut("c", modifiers: .command)
                 Button("Replace text") { palette.replace(with: palette.versions[palette.selected]) }
                     .keyboardShortcut(.defaultAction)
-                    .buttonStyle(.borderedProminent).tint(Theme.accent)
+                    .buttonStyle(.borderedProminent).tint(UI.accent)
             }
             .disabled(palette.busy)
             .padding(.horizontal, 18).padding(.vertical, 12)
@@ -289,44 +298,50 @@ struct PaletteView: View {
                 HStack {
                     label(index == 0 ? "Version 1 · Recommended" : "Version \(index + 1)")
                     Spacer()
-                    Text("⌘\(index + 1)").font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.secondary)
+                    KeyCap("⌘\(index + 1)")
                 }
                 Text(text).font(.system(size: 15)).lineSpacing(3).frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(14)
-            .background(RoundedRectangle(cornerRadius: 10).fill(isSelected ? Theme.selected : .clear))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(isSelected ? Theme.accent : Theme.border, lineWidth: isSelected ? 1.5 : 1))
+            .background(RoundedRectangle(cornerRadius: 11).fill(isSelected ? UI.tint : .clear))
+            .overlay(RoundedRectangle(cornerRadius: 11).stroke(isSelected ? UI.accentText : UI.border, lineWidth: isSelected ? 1.5 : 1))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
         .simultaneousGesture(TapGesture(count: 2).onEnded { palette.replace(with: text) })
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     // MARK: Pieces
 
-    private func instructionField(placeholder: String) -> some View {
+    private var divider: some View { Rectangle().fill(UI.border).frame(height: 1) }
+
+    private func instructionField(placeholder: String, size: CGFloat) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "sparkles").foregroundStyle(Theme.accent)
+            Image(systemName: "sparkles").foregroundStyle(UI.accentText).accessibilityHidden(true)
             TextField(placeholder, text: $palette.instruction)
-                .textFieldStyle(.plain).font(.system(size: 15))
+                .textFieldStyle(.plain).font(.system(size: size))
                 .focused($focused)
                 .onSubmit { palette.refine() }
-            Text("↵").font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.secondary)
-                .padding(.horizontal, 7).padding(.vertical, 3).background(RoundedRectangle(cornerRadius: 5).fill(Theme.raised))
         }
-        .padding(.horizontal, 18).padding(.vertical, 12)
     }
 
     private func actionRow(_ action: Action, shortcut: Int?) -> some View {
         Button { palette.run(action) } label: {
             HStack(spacing: 12) {
-                Image(systemName: action.symbol).frame(width: 26, height: 26)
-                    .background(RoundedRectangle(cornerRadius: 7).fill(Theme.raised))
-                Text(action.title).font(.system(size: 14))
-                Spacer()
-                if let shortcut { Text("⌘\(shortcut)").font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.secondary) }
+                Image(systemName: action.symbol).font(.system(size: 13)).frame(width: 30, height: 30)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(UI.subtle))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(action.title).font(.system(size: 14, weight: .medium))
+                    if let detail = action.detail {
+                        Text(detail).font(.system(size: 12)).foregroundStyle(UI.secondary).lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 4)
+                if let shortcut { KeyCap("⌘\(shortcut)") }
             }
-            .padding(10)
+            .padding(.horizontal, 10).frame(minHeight: 50)
             .contentShape(Rectangle())
         }
         .buttonStyle(RowStyle())
@@ -338,31 +353,41 @@ struct PaletteView: View {
             Image(systemName: "exclamationmark.circle")
             Text(message).font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .foregroundStyle(Theme.danger)
+        .foregroundStyle(UI.dangerText)
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.danger.opacity(0.12)))
+        .background(RoundedRectangle(cornerRadius: 8).fill(UI.dangerText.opacity(0.12)))
     }
 
     private var footer: some View {
-        HStack {
-            Text(settings.hasKey ? "\(settings.provider.name) · \(settings.activeModel)" : "No AI key")
+        HStack(spacing: 8) {
+            Circle().fill(settings.hasKey ? UI.ok : UI.warnText).frame(width: 7, height: 7)
+            Text(settings.hasKey ? "\(settings.provider.name) · \(settings.activeModel)" : "No AI key").lineLimit(1)
             Spacer()
-            Text("↵ run · esc close")
+            Text(palette.versions.isEmpty ? "↵ run · ⌘1–7 quick · esc close" : "⌘1–3 pick · ↵ replace · esc close")
         }
-        .font(.system(size: 12)).foregroundStyle(Theme.secondary)
-        .padding(.horizontal, 18).padding(.vertical, 10)
-        .background(Color.black.opacity(0.18))
+        .font(.system(size: 12)).foregroundStyle(UI.secondary)
+        .padding(.horizontal, 18).frame(height: 38)
+        .background(UI.canvas)
     }
 
     private func label(_ text: String) -> some View {
-        Text(text.uppercased()).font(.system(size: 11)).tracking(0.6).foregroundStyle(Theme.secondary)
+        Text(text).font(.system(size: 12, weight: .medium)).foregroundStyle(UI.secondary)
     }
 }
 
+/// Highlights a row on hover and press, like a menu.
 private struct RowStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(RoundedRectangle(cornerRadius: 8).fill(configuration.isPressed ? Theme.selected : .clear))
+    func makeBody(configuration: Configuration) -> some View { Row(configuration: configuration) }
+
+    private struct Row: View {
+        let configuration: ButtonStyleConfiguration
+        @State private var hovering = false
+
+        var body: some View {
+            configuration.label
+                .background(RoundedRectangle(cornerRadius: 9).fill(configuration.isPressed || hovering ? UI.tint : .clear))
+                .onHover { hovering = $0 }
+        }
     }
 }
 
@@ -370,41 +395,5 @@ private struct OptionalShortcut: ViewModifier {
     let number: Int?
     func body(content: Content) -> some View {
         if let number { content.keyboardShortcut(KeyEquivalent(Character("\(number)")), modifiers: .command) } else { content }
-    }
-}
-
-/// Wrapping row of chips.
-private struct FlowRow<Item: Identifiable, Content: View>: View {
-    let items: [Item]
-    let content: (Item) -> Content
-    var body: some View {
-        FlowLayout(spacing: 8) { ForEach(items) { content($0) } }
-    }
-}
-
-private struct FlowLayout: Layout {
-    var spacing: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? .infinity
-        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0
-        for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
-            if x + size.width > width, x > 0 { x = 0; y += rowHeight + spacing; rowHeight = 0 }
-            x += size.width + spacing
-            rowHeight = max(rowHeight, size.height)
-        }
-        return CGSize(width: width == .infinity ? x : width, height: y + rowHeight)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX, y = bounds.minY, rowHeight: CGFloat = 0
-        for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
-            if x + size.width > bounds.maxX, x > bounds.minX { x = bounds.minX; y += rowHeight + spacing; rowHeight = 0 }
-            view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
-            x += size.width + spacing
-            rowHeight = max(rowHeight, size.height)
-        }
     }
 }

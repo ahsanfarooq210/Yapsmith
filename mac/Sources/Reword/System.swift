@@ -94,6 +94,12 @@ enum TextBridge {
         return text
     }
 
+    /// Puts text on the clipboard, replacing what was there.
+    static func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
     static func paste(_ text: String) async {
         let board = NSPasteboard.general
         let saved = snapshot(board)
@@ -130,10 +136,10 @@ enum TextBridge {
     }
 }
 
-/// Small pill near the bottom of the screen for quick-mode progress and errors.
+/// Small pill near the bottom of the screen: listening, progress, results and errors.
 @MainActor
 enum HUD {
-    enum Style { case listening, progress, done, error }
+    enum Style { case progress, done, error }
     private static var panel: NSPanel?
     private static var hideTask: Task<Void, Never>?
     private static var placing = false // our own setFrame, not the user dragging
@@ -146,10 +152,24 @@ enum HUD {
 
     static func show(_ text: String, _ style: Style) {
         if style == .error { Log.add("Error shown: \(text)") }
+        let seconds: Double? = switch style {
+        case .progress: nil // stays until something replaces it
+        case .done: 1.5
+        case .error: 2.5
+        }
+        present(.message(text, style), hideAfter: seconds)
+    }
+
+    /// While dictating: the waveform, plus the timer, the hands-free hint or the command prompt.
+    static func listen(_ mode: Dictation.Mode, since start: Date) {
+        present(.listening(mode, since: start), hideAfter: nil)
+    }
+
+    private static func present(_ content: Pill.Content, hideAfter seconds: Double?) {
         hideTask?.cancel()
         let panel = panel ?? makePanel()
         self.panel = panel
-        let view = DragView(NSHostingView(rootView: Pill(text: text, style: style, meter: .shared)))
+        let view = DragView(NSHostingView(rootView: Pill(content: content, meter: .shared)))
         let size = view.frame.size // before it becomes the content view, which resizes it to the panel's old size
         panel.contentView = view
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
@@ -162,9 +182,9 @@ enum HUD {
             placing = false
         }
         panel.orderFrontRegardless()
-        guard style != .progress, style != .listening else { return }
+        guard let seconds else { return }
         hideTask = Task {
-            try? await Task.sleep(for: .seconds(style == .error ? 2.5 : 1.5))
+            try? await Task.sleep(for: .seconds(seconds))
             if !Task.isCancelled { panel.orderOut(nil) }
         }
     }
@@ -209,27 +229,51 @@ enum HUD {
 
     /// A small dark capsule like Wispr Flow's: a live waveform while listening, a word or two otherwise.
     private struct Pill: View {
-        let text: String
-        let style: Style
+        enum Content {
+            case listening(Dictation.Mode, since: Date)
+            case message(String, Style)
+        }
+
+        let content: Content
         @ObservedObject var meter: Meter
 
         var body: some View {
             HStack(spacing: 8) {
-                switch style {
-                case .listening: waveform
-                case .progress: ProgressView().controlSize(.mini).tint(.white)
-                case .done: Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.green)
-                case .error: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.danger)
-                }
-                if !text.isEmpty {
-                    Text(text).font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(style == .listening ? Theme.secondary : Theme.text)
+                switch content {
+                case .listening(let mode, let start):
+                    if mode == .command {
+                        Image(systemName: "sparkles").font(.system(size: 12, weight: .semibold)).foregroundStyle(UI.accentText)
+                    }
+                    waveform
+                    switch mode {
+                    case .dictate:
+                        // Fixed width: the panel is sized once, so the text must not grow as the seconds tick.
+                        TimelineView(.periodic(from: start, by: 1)) { context in
+                            Text(Duration.seconds(context.date.timeIntervalSince(start)).formatted(.time(pattern: .minuteSecond)))
+                                .font(.system(size: 11.5, weight: .medium, design: .monospaced)).foregroundStyle(UI.secondary)
+                                .frame(width: 34, alignment: .leading)
+                        }
+                    case .handsFree: label("tap fn to finish", UI.secondary)
+                    case .command: label("Say what to change", UI.ink)
+                    }
+                case .message(let text, let style):
+                    switch style {
+                    case .progress: ProgressView().controlSize(.mini).tint(.white)
+                    case .done: Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.green)
+                    case .error: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(UI.dangerText)
+                    }
+                    if !text.isEmpty { label(text, UI.ink) }
                 }
             }
             .padding(.horizontal, 14).padding(.vertical, 8)
             .background(Capsule().fill(.black.opacity(0.88)))
             .overlay(Capsule().strokeBorder(.white.opacity(0.12)))
             .fixedSize()
+            .environment(\.colorScheme, .dark) // dark in both appearances, like the palette
+        }
+
+        private func label(_ text: String, _ color: Color) -> some View {
+            Text(text).font(.system(size: 12, weight: .medium)).foregroundStyle(color)
         }
 
         /// Bars follow the microphone level; a gentle wobble keeps them alive between buffers.

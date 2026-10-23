@@ -1,64 +1,20 @@
 import AppKit
 import SwiftUI
 
-struct HistoryEntry: Codable, Identifiable {
-    var id = UUID()
-    let date: Date
-    let action: String
-    let app: String
-    let original: String
-    let result: String
-    var kind: String? = nil // "voice" for dictation; nil for rewrites (older entries have none)
-    var seconds: Double? = nil
-}
-
-/// Rewrites kept on this Mac only, in Application Support.
-@MainActor
-final class History: ObservableObject {
-    static let shared = History()
-    @Published private(set) var entries: [HistoryEntry] = []
-    private let url: URL
-
-    init(url: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Reword/history.json")) {
-        self.url = url
-        if let data = try? Data(contentsOf: url), let saved = try? JSONDecoder().decode([HistoryEntry].self, from: data) {
-            entries = saved
-        }
-    }
-
-    func add(action: String, app: String, original: String, result: String, kind: String? = nil, seconds: Double? = nil) {
-        entries.insert(HistoryEntry(date: .now, action: action, app: app, original: original, result: result, kind: kind, seconds: seconds), at: 0)
-        entries = Array(entries.prefix(500))
-        save()
-    }
-
-    func clear() { entries = []; save() }
-
-    var today: Int { entries.filter { Calendar.current.isDateInToday($0.date) }.count }
-    var thisWeek: Int { entries.filter { Calendar.current.isDate($0.date, equalTo: .now, toGranularity: .weekOfYear) }.count }
-    var words: Int { entries.reduce(0) { $0 + $1.original.split(whereSeparator: \.isWhitespace).count } }
-    private var voice: [HistoryEntry] { entries.filter { $0.kind == "voice" } }
-    var wordsSpoken: Int { voice.reduce(0) { $0 + $1.original.split(whereSeparator: \.isWhitespace).count } }
-    /// Words per minute across all dictations, nil until there is one.
-    var wordsPerMinute: Int? {
-        let minutes = voice.compactMap(\.seconds).reduce(0, +) / 60
-        return minutes > 0 ? Int((Double(wordsSpoken) / minutes).rounded()) : nil
-    }
-    var topAction: String? {
-        Dictionary(grouping: entries, by: \.action).max { $0.value.count < $1.value.count }?.key
-    }
-
-    private func save() {
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? JSONEncoder().encode(entries).write(to: url, options: .atomic)
-    }
-}
-
 enum HomeTab: String, CaseIterable, Identifiable {
     case start = "Get started", home = "Home", history = "History", dictionary = "Dictionary", snippets = "Snippets", styles = "App styles", settings = "Settings"
     var id: Self { self }
-    var symbol: String { ["checklist", "house", "clock.arrow.circlepath", "character.book.closed", "text.badge.plus", "app.badge", "gearshape"][Self.allCases.firstIndex(of: self)!] }
+    var symbol: String {
+        switch self {
+        case .start: "checklist"
+        case .home: "house"
+        case .history: "clock"
+        case .dictionary: "character.book.closed"
+        case .snippets: "text.badge.plus"
+        case .styles: "square.grid.2x2"
+        case .settings: "slider.horizontal.3"
+        }
+    }
 }
 
 @MainActor
@@ -71,75 +27,162 @@ struct HomeView: View {
     @ObservedObject var nav: Navigation
     @ObservedObject var history: History
     @ObservedObject var settings: Settings
+    @ObservedObject var library = Library.shared
+    @ObservedObject var setup = Setup.shared
 
     var body: some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach(HomeTab.allCases) { tab in
-                    Button { nav.tab = tab } label: {
-                        Label(tab.rawValue, systemImage: tab.symbol)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 10).padding(.vertical, 8)
-                            .background(RoundedRectangle(cornerRadius: 7).fill(nav.tab == tab ? Color.accentColor.opacity(0.28) : .clear))
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-                Spacer()
-                planCard
-            }
-            .padding(10)
-            .frame(width: 200)
-            .background(Color.primary.opacity(0.04).ignoresSafeArea())
-            Divider().ignoresSafeArea()
-            Group {
-                switch nav.tab ?? .home {
-                case .start: GetStartedView(settings: settings, nav: nav)
-                case .home: dashboard
-                case .history: historyList
-                case .dictionary: DictionaryView(library: .shared)
-                case .snippets: SnippetsView(library: .shared)
-                case .styles: StylesView(library: .shared)
-                case .settings: SettingsView(settings: settings)
+        Group {
+            if nav.tab == .start {
+                // First run: a focused page, no sidebar.
+                GetStartedView(settings: settings, nav: nav, setup: setup).panel()
+            } else {
+                HStack(spacing: 8) {
+                    sidebar
+                    page.frame(maxWidth: .infinity, maxHeight: .infinity).panel()
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(minWidth: 860, minHeight: 600)
+        .padding(8)
+        .background(UI.canvas)
+        .ignoresSafeArea() // the window's traffic lights sit over the sidebar
+        .tint(UI.accentText)
+        .frame(minWidth: 900, minHeight: 620)
+        .task { await setup.watch() }
     }
 
-    // MARK: Home
+    @ViewBuilder private var page: some View {
+        switch nav.tab ?? .home {
+        case .start, .home: DashboardView(nav: nav, history: history, settings: settings, library: library)
+        case .history: HistoryView(history: history)
+        case .dictionary: DictionaryView(library: library)
+        case .snippets: SnippetsView(library: library)
+        case .styles: StylesView(library: library, history: history)
+        case .settings: SettingsView(settings: settings, setup: setup)
+        }
+    }
 
-    private var dashboard: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(greeting).font(.system(size: 26, weight: .semibold))
-                    Text("Hold fn and talk to type anywhere. Select text and press ⌥2 to rewrite it.")
-                        .foregroundStyle(.secondary)
+    // MARK: Sidebar
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 10) {
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 30, height: 30).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Reword").fontWeight(.semibold)
+                    Text("Version \(Updates.version)").font(.caption).foregroundStyle(UI.secondary)
                 }
-                HStack(spacing: 12) {
-                    stat("Today", "\(history.today)", "rewrites")
-                    stat("This week", "\(history.thisWeek)", "rewrites")
-                    stat("Words spoken", history.wordsSpoken.formatted(), history.wordsPerMinute.map { "\($0) words a minute" } ?? "hold fn to start")
-                    stat("Top action", history.topAction ?? "–", "\(history.entries.count) total")
-                }
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text("Recent").font(.headline)
-                        Spacer()
-                        if !history.entries.isEmpty { Button("See all") { nav.tab = .history }.buttonStyle(.link) }
-                    }
-                    if history.entries.isEmpty {
-                        emptyState
-                    } else {
-                        ForEach(history.entries.prefix(5)) { HistoryRow(entry: $0) }
-                    }
-                }
-                hotkeys
             }
-            .padding(28)
-            .frame(maxWidth: 900, alignment: .leading)
+            .padding(.horizontal, 6).padding(.top, 34)
+
+            VStack(spacing: 2) {
+                navRow(.home)
+                navRow(.history)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Library").font(.caption.weight(.medium)).foregroundStyle(UI.tertiary).padding(.horizontal, 10).padding(.bottom, 4)
+                navRow(.dictionary, count: library.words.count)
+                navRow(.snippets, count: library.snippets.count)
+                navRow(.styles, count: library.styles.count)
+            }
+            Spacer(minLength: 0)
+            if let next = setup.next { setupCard(next) }
+            VStack(alignment: .leading, spacing: 2) {
+                navRow(.settings)
+                HStack(spacing: 8) {
+                    Circle().fill(settings.hasKey ? UI.ok : UI.warnText).frame(width: 7, height: 7)
+                    Text(settings.hasKey ? "\(settings.provider.name) · \(settings.activeModel)" : "Dictation only · no AI key")
+                        .lineLimit(1).truncationMode(.middle)
+                }
+                .font(.caption).foregroundStyle(UI.secondary).padding(.horizontal, 10).padding(.vertical, 2)
+            }
+        }
+        .padding(.horizontal, 2).padding(.bottom, 4)
+        .frame(width: 216)
+    }
+
+    private func navRow(_ tab: HomeTab, count: Int? = nil) -> some View {
+        let selected = nav.tab == tab
+        return Button { nav.tab = tab } label: {
+            HStack(spacing: 10) {
+                Image(systemName: tab.symbol).frame(width: 18)
+                Text(tab.rawValue)
+                Spacer()
+                if let count { Text("\(count)").font(.caption).foregroundStyle(UI.tertiary) }
+            }
+            .fontWeight(selected ? .medium : .regular)
+            .foregroundStyle(selected ? UI.ink : UI.nav)
+            .padding(.horizontal, 10).frame(height: 32)
+            .background(RoundedRectangle(cornerRadius: 8).fill(selected ? UI.surface : .clear)
+                .shadow(color: .black.opacity(selected ? 0.07 : 0), radius: 1, y: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func setupCard(_ next: SetupStep) -> some View {
+        let done = setup.doneCount, total = SetupStep.allCases.count
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Finish setup").font(.callout.weight(.semibold))
+                Spacer()
+                Text("\(done) of \(total)").font(.caption).foregroundStyle(UI.secondary)
+            }
+            // Drawn by hand: the system bar turns grey whenever the window isn't focused.
+            Capsule().fill(UI.track).frame(height: 6)
+                .overlay(alignment: .leading) {
+                    GeometryReader { bar in Capsule().fill(UI.accent).frame(width: bar.size.width * CGFloat(done) / CGFloat(total)) }
+                }
+                .accessibilityElement().accessibilityLabel("\(done) of \(total) steps done")
+            Text(next.hint).font(.caption).foregroundStyle(UI.secondary).fixedSize(horizontal: false, vertical: true)
+            Button { nav.tab = .start } label: { Text("Continue setup").frame(maxWidth: .infinity) }
+        }
+        .card(padding: 12)
+    }
+}
+
+
+// MARK: Home
+
+struct DashboardView: View {
+    @ObservedObject var nav: Navigation
+    @ObservedObject var history: History
+    @ObservedObject var settings: Settings
+    @ObservedObject var library: Library
+    @State private var filter = HistoryFilter.all
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 26) {
+                HStack(alignment: .bottom, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(greeting).font(.system(size: 26, weight: .semibold))
+                        Text("Hold \(Text.key("fn")) and talk to type anywhere. Select text and press \(Text.key("⌥2")) to rewrite it.")
+                            .foregroundStyle(UI.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    Menu {
+                        LanguagePicker(selection: $settings.voiceLocale).pickerStyle(.inline)
+                    } label: {
+                        Label(Dictation.languages.first { $0.0 == settings.voiceLocale }?.1 ?? settings.voiceLocale, systemImage: "mic")
+                    }
+                    .fixedSize()
+                    .help("The language you speak")
+                }
+
+                stats
+
+                Columns(sideWidth: 260) {
+                    recent
+                } side: {
+                    VStack(alignment: .leading, spacing: 16) {
+                        shortcuts
+                        dictionary
+                    }
+                }
+            }
+            .pagePadding()
+            .frame(maxWidth: 1040, alignment: .leading)
         }
     }
 
@@ -151,150 +194,137 @@ struct HomeView: View {
         }
     }
 
-    private func stat(_ title: String, _ value: String, _ caption: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.system(size: 24, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6)
-            Text(caption).font(.caption).foregroundStyle(.secondary)
+    private var stats: some View {
+        let top = history.topAction
+        return HStack(spacing: 1) {
+            stat("Today", "\(history.today)", "rewrites and dictations")
+            stat("This week", "\(history.thisWeek)", "\(history.entries.count) in total")
+            stat("Words spoken", history.wordsSpoken.formatted(), history.wordsPerMinute.map { "\($0) words a minute" } ?? "hold fn to start")
+            stat("Top action", top ?? "–", top.map { action in "used \(history.entries.filter { $0.action == action }.count) times" } ?? "nothing yet")
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .background(RoundedRectangle(cornerRadius: 10).fill(.quaternary.opacity(0.5)))
+        .fixedSize(horizontal: false, vertical: true)
+        .background(UI.border)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(UI.border))
+    }
+
+    private func stat(_ title: String, _ value: String, _ caption: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.callout).foregroundStyle(UI.secondary)
+            Text(value).font(.system(size: 24, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6)
+            Text(caption).font(.callout).foregroundStyle(UI.secondary).lineLimit(1)
+        }
+        .padding(.horizontal, 18).padding(.vertical, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(UI.surface)
+    }
+
+    private var recent: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                Text("Recent").font(.headline)
+                Spacer()
+                Picker("Show", selection: $filter) {
+                    ForEach(HistoryFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                if !history.entries.isEmpty { Button("See all") { nav.tab = .history }.buttonStyle(.link).foregroundStyle(UI.accentText) }
+            }
+            .padding(.bottom, 6)
+            let shown = Array(filter.apply(history.entries).prefix(5))
+            if history.entries.isEmpty {
+                emptyState.padding(.top, 8)
+            } else if shown.isEmpty {
+                Text("Nothing here yet.").foregroundStyle(UI.tertiary).padding(.vertical, 14)
+            } else {
+                ForEach(DayGroup.split(shown)) { group in
+                    Text(group.title).font(.caption.weight(.medium)).foregroundStyle(UI.tertiary).padding(.top, 10)
+                    ForEach(group.entries) { entry in
+                        RecentRow(entry: entry)
+                        if entry.id != group.entries.last?.id { Rectangle().fill(UI.divider).frame(height: 1) }
+                    }
+                }
+            }
+        }
     }
 
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Rewrite your first message").font(.system(size: 15, weight: .semibold))
-            Text("Select some text in Slack, WhatsApp or Mail and press ⌥2. Your rewrites show up here.")
-                .foregroundStyle(.secondary)
+            Text("Hold fn and talk in any app, or select some text in Slack, WhatsApp or Mail and press ⌥2. It all shows up here.")
+                .foregroundStyle(UI.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
-        .background(RoundedRectangle(cornerRadius: 10).strokeBorder(.quaternary, style: StrokeStyle(lineWidth: 1, dash: [5])))
+        .background(RoundedRectangle(cornerRadius: 12).strokeBorder(UI.field, style: StrokeStyle(lineWidth: 1, dash: [5])))
     }
 
-    private var hotkeys: some View {
+    private var shortcuts: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Hotkeys").font(.headline)
-            Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 8) {
-                GridRow { key("⌥2"); Text("Open the palette: actions, tones, languages, 3 versions") }
-                GridRow { key("⌥3"); Text("Rephrase the selection in place") }
-                GridRow { key("⌥4"); Text("Shorten the selection in place") }
-                GridRow { key("⌥5"); Text("Formalize the selection in place") }
-                GridRow { key("hold fn"); Text("Dictate: talk, let go, and the cleaned text is typed for you") }
-                GridRow { key("fn fn"); Text("Hands-free: double-tap to start, tap fn again to finish") }
-                GridRow { key("fn + ⌃"); Text("Voice command: select text and say what to change, or ask a question") }
-                GridRow { key("esc"); Text("Cancel while listening") }
-                GridRow { key("⌘Z"); Text("Undo a rewrite, in the app you pasted into") }
-            }
+            Text("Shortcuts").font(.headline)
+            shortcut("Rewrite palette", Hotkeys.shortcut("palette").label)
+            shortcut("Rephrase", Hotkeys.shortcut("rephrase").label)
+            shortcut("Shorten", Hotkeys.shortcut("shorten").label)
+            shortcut("Formalize", Hotkeys.shortcut("formalize").label)
+            Rectangle().fill(UI.divider).frame(height: 1)
+            shortcut("Dictate", "hold fn")
+            shortcut("Hands-free", "fn fn")
+            shortcut("Voice command", "fn ⌃")
+            shortcut("Paste last dictation", Hotkeys.shortcut("pasteLast").label)
+            shortcut("Undo a rewrite", "⌘Z")
+            Button("Change shortcuts") { nav.tab = .settings }.buttonStyle(.link).foregroundStyle(UI.accentText).padding(.top, 2)
+        }
+        .card(padding: 16)
+    }
+
+    private func shortcut(_ title: String, _ keys: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            KeyCap(keys)
         }
     }
 
-    private func key(_ text: String) -> some View {
-        Text(text).font(.system(size: 12, design: .monospaced))
-            .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(RoundedRectangle(cornerRadius: 5).fill(.quaternary))
-    }
-
-    private var planCard: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if settings.hasKey {
-                Text("AI").font(.caption.weight(.semibold))
-                Text("\(settings.provider.name) · \(settings.activeModel)").font(.caption).foregroundStyle(.secondary).lineLimit(2)
+    private var dictionary: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Always spelled right").font(.headline)
+            if library.words.isEmpty {
+                Text("Names and words Reword should always hear and spell right.").font(.callout).foregroundStyle(UI.secondary)
             } else {
-                Text("Dictation only").font(.caption.weight(.semibold))
-                Text("Add a free AI key to rewrite text.").font(.caption).foregroundStyle(.secondary)
-                Button("Add a free key") { nav.tab = .settings }.buttonStyle(.link).font(.caption)
+                FlowLayout(spacing: 6) {
+                    ForEach(library.words.prefix(3), id: \.self) { Tag(text: $0) }
+                    if library.words.count > 3 { Tag(text: "+\(library.words.count - 3)") }
+                }
             }
-            Text("Version \(Updates.version)").font(.caption2).foregroundStyle(.tertiary)
+            Button("Add a word") { nav.tab = .dictionary }.buttonStyle(.link).foregroundStyle(UI.accentText)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 8).fill(.quaternary.opacity(0.5)))
-    }
-
-    // MARK: History
-
-    private var historyList: some View {
-        Group {
-            if history.entries.isEmpty {
-                ContentUnavailableView("No rewrites yet", systemImage: "clock",
-                                       description: Text("Select text anywhere and press ⌥2."))
-            } else {
-                List(history.entries) { HistoryRow(entry: $0) }
-            }
-        }
-        .toolbar {
-            Button("Clear history", role: .destructive) { history.clear() }.disabled(history.entries.isEmpty)
-        }
+        .card(padding: 16)
     }
 }
 
-/// Word-level changes between what was said and what was typed. Case and punctuation don't count as changes.
-enum WordDiff {
-    enum Change { case same, removed, added }
-
-    static func diff(_ old: String, _ new: String) -> [(word: String, change: Change)] {
-        let a = old.split(whereSeparator: \.isWhitespace).map(String.init)
-        let b = new.split(whereSeparator: \.isWhitespace).map(String.init)
-        let ka = a.map { $0.lowercased().filter { $0.isLetter || $0.isNumber } }
-        let kb = b.map { $0.lowercased().filter { $0.isLetter || $0.isNumber } }
-        // Longest common subsequence, filled from the end so the walk below can go forwards.
-        var common = Array(repeating: Array(repeating: 0, count: kb.count + 1), count: ka.count + 1)
-        for i in ka.indices.reversed() {
-            for j in kb.indices.reversed() {
-                common[i][j] = ka[i] == kb[j] ? common[i + 1][j + 1] + 1 : max(common[i + 1][j], common[i][j + 1])
-            }
-        }
-        var parts: [(word: String, change: Change)] = []
-        var i = 0, j = 0
-        while i < a.count || j < b.count {
-            if i < a.count, j < b.count, ka[i] == kb[j] {
-                parts.append((b[j], .same)); i += 1; j += 1
-            } else if i < a.count, j == b.count || common[i + 1][j] >= common[i][j + 1] {
-                parts.append((a[i], .removed)); i += 1 // removed before added reads as "~~Ali~~ Sara"
-            } else {
-                parts.append((b[j], .added)); j += 1
-            }
-        }
-        return parts
-    }
-}
-
-private struct HistoryRow: View {
+private struct RecentRow: View {
     let entry: HistoryEntry
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            let parts = WordDiff.diff(entry.original, entry.result)
-            let kept = parts.filter { $0.change == .same }.count
-            if parts.allSatisfy({ $0.change == .same }) {
-                Text(entry.result).lineLimit(3) // typed as said: nothing to strike out
-            } else if kept * 2 >= entry.original.split(whereSeparator: \.isWhitespace).count {
-                // Mostly the same: mark just the words that were cut or added.
-                parts.enumerated().reduce(Text("")) { text, item in
-                    let word = Text((item.offset == 0 ? "" : " ") + item.element.word)
-                    switch item.element.change {
-                    case .same: return text + word
-                    case .removed: return text + word.strikethrough().foregroundStyle(.secondary)
-                    case .added: return text + word.foregroundStyle(Color.accentColor)
-                    }
-                }
-                .lineLimit(4)
-            } else {
-                Text(entry.original).strikethrough().foregroundStyle(.secondary).lineLimit(1)
-                Text(entry.result).lineLimit(3)
+        HStack(alignment: .top, spacing: 14) {
+            AppIcon(name: entry.app, size: 32)
+            VStack(alignment: .leading, spacing: 4) {
+                ChangeText(original: entry.original, result: entry.result)
+                Text(entry.meta).font(.caption).foregroundStyle(UI.tertiary)
             }
-            Text("\(entry.app) · \(entry.action) · \(entry.date.formatted(.relative(presentation: .named)))")
-                .font(.caption).foregroundStyle(.tertiary)
+            Spacer(minLength: 8)
+            Button { TextBridge.copy(entry.result) } label: {
+                Image(systemName: "doc.on.doc").frame(width: 28, height: 28).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).foregroundStyle(UI.tertiary)
+            .help("Copy result").accessibilityLabel("Copy result")
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contextMenu {
-            Button("Copy result") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(entry.result, forType: .string)
-            }
+            Button("Copy result") { TextBridge.copy(entry.result) }
+            Button("Copy original") { TextBridge.copy(entry.original) }
         }
     }
 }
