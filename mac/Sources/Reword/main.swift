@@ -2,14 +2,15 @@ import AppKit
 import Carbon
 import Combine
 import SwiftUI
+import UserNotifications
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate, UNUserNotificationCenterDelegate {
     private var statusItem: NSStatusItem!
     private var usageItem: NSMenuItem!
+    private var updateItem: NSMenuItem!
     private var homeWindow: NSWindow?
     private var actionItems: [NSMenuItem] = []
-    private var update: Release?
     private var appearance: AnyCancellable?
     private let palette = Palette.shared
 
@@ -28,6 +29,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         usageItem = NSMenuItem(title: "Reword \(Updates.version)", action: nil, keyEquivalent: "")
         usageItem.isEnabled = false
         menu.addItem(usageItem)
+        updateItem = NSMenuItem(title: "Check for Updates…", action: #selector(updateNow), keyEquivalent: "")
+        updateItem.target = self
+        menu.addItem(updateItem)
         menu.addItem(.separator())
         let open = NSMenuItem(title: "Open Reword", action: #selector(openHome), keyEquivalent: "")
         open.target = self
@@ -52,13 +56,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         HUD.hide() // the resting dash, where the pill will appear
         Task { try? await Dictation.shared.prepare() } // warm the speech model so the first fn press is instant
 
-        Task {
-            guard let update = await Updates.newer() else { return }
-            self.update = update
-            let entry = NSMenuItem(title: "Install update: v\(update.version)", action: #selector(installUpdate), keyEquivalent: "")
-            entry.target = self
-            menu.insertItem(entry, at: 1)
-        }
+        UNUserNotificationCenter.current().delegate = self
+        Task { await watchForUpdates() }
 
         // First launch, or something still missing: the guide walks through each step.
         showHome(TextBridge.isTrusted(prompt: false) && Settings.shared.hasKey ? .home : .start)
@@ -103,9 +102,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
     }
 
-    @objc private func installUpdate() {
-        guard let update else { return }
-        Task { await Updates.install(update) }
+    /// GitHub can't push to the app, so it asks at launch and every 3 hours (a menu bar app runs for days) until there's one.
+    /// Installing asks again, so a release that lands after this one still gets picked up.
+    private func watchForUpdates() async {
+        while true {
+            if let update = try? await Updates.newer() {
+                updateItem.title = "Install update: v\(update.version)"
+                return await Updates.notify(update)
+            }
+            try? await Task.sleep(for: .seconds(3 * 3600))
+        }
+    }
+
+    @objc private func updateNow() { Task { await Updates.installLatest() } }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        await Updates.installLatest()
+    }
+
+    // Shown, and kept in Notification Center, even while the Reword window is in front.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .list]
     }
 
     @objc private func openHome() { showHome(.home) }
