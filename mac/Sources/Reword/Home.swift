@@ -21,6 +21,7 @@ enum HomeTab: String, CaseIterable, Identifiable {
 final class Navigation: ObservableObject {
     static let shared = Navigation()
     @Published var tab: HomeTab? = .home
+    @Published var settingsPage = SettingsPage.general
 }
 
 struct HomeView: View {

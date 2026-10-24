@@ -4,6 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     @ObservedObject var settings: Settings
     @ObservedObject var setup: Setup
+    @ObservedObject var nav = Navigation.shared
     @State private var testResult: String?
     @State private var models: [String] = []
     @State private var microphones = Microphones.all()
@@ -12,196 +13,208 @@ struct SettingsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Settings").font(.system(size: 26, weight: .semibold))
-                    HStack(spacing: 8) {
-                        status(setup.isDone(.accessibility), "Accessibility on", "Accessibility off",
-                               "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
-                        status(setup.isDone(.microphone), "Microphone on", "Microphone off",
-                               "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")
-                        if !setup.isDone(.fnKey) {
-                            status(false, "", "fn opens emoji", "x-apple.systempreferences:com.apple.Keyboard-Settings.extension")
-                        }
+            VStack(alignment: .leading, spacing: 20) {
+                Text("Settings").font(.system(size: 26, weight: .semibold))
+                HStack(spacing: 6) {
+                    ForEach(SettingsPage.allCases, id: \.self) { page in
+                        Chip(title: page.rawValue, selected: nav.settingsPage == page) { nav.settingsPage = page }
                     }
                 }
-
-                section("Appearance") {
-                    HStack(spacing: 14) {
-                        ForEach(Appearance.allCases, id: \.self) { look in appearanceTile(look) }
-                    }
-                    Text("System follows your Mac. The rewrite palette and the pill stay dark either way.")
-                        .font(.callout).foregroundStyle(UI.secondary)
+                switch nav.settingsPage {
+                case .general: general
+                case .ai: ai
+                case .voice: voice
+                case .style: style
+                case .shortcuts: shortcuts
+                case .advanced: advanced
                 }
-
-                section("AI") {
-                    RowGroup {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Service").fontWeight(.medium)
-                            FlowLayout(spacing: 6) {
-                                ForEach(Provider.allCases) { provider in
-                                    Chip(title: provider.name, selected: settings.provider == provider) { settings.provider = provider }
-                                }
-                            }
-                            Text(settings.provider.hint).font(.callout).foregroundStyle(UI.secondary)
-                            if settings.provider == .custom {
-                                TextField("Base URL", text: $settings.customURL, prompt: Text("https://api.example.com/v1/")).textFieldStyle(.roundedBorder)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(18)
-
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("API key").fontWeight(.medium)
-                            HStack(spacing: 8) {
-                                SecureField("API key", text: $settings.apiKey, prompt: Text("Paste your key"))
-                                    .textFieldStyle(.roundedBorder).labelsHidden().onSubmit(test)
-                                Button("Test key", action: test).disabled(!settings.hasKey)
-                            }
-                            HStack {
-                                if let testResult {
-                                    Text(testResult).font(.callout).foregroundStyle(testResult.hasPrefix("✓") ? UI.okText : UI.secondary)
-                                }
-                                Spacer()
-                                if let page = settings.provider.keyPage { Link("Get a free key", destination: page).font(.callout.weight(.medium)).foregroundStyle(UI.accentText) }
-                            }
-                        }
-                        .padding(18)
-
-                        FormRow(title: "Offline mode", detail: "Nothing leaves this Mac. Apple's on-device model does the work: slower, and best in English") {
-                            Toggle("Offline mode", isOn: $settings.offlineMode).toggleStyle(.switch).labelsHidden()
-                        }
-                        FormRow(title: "Model") {
-                            if models.isEmpty {
-                                TextField("Model", text: $settings.model, prompt: Text(settings.provider.fallbackModel))
-                                    .textFieldStyle(.roundedBorder).labelsHidden().frame(width: 260)
-                            } else {
-                                // Keeps a model the user typed earlier selectable even if it isn't in the live list.
-                                Picker("Model", selection: Binding(get: { settings.activeModel }, set: { settings.model = $0 })) {
-                                    ForEach(models.contains(settings.activeModel) ? models : [settings.activeModel] + models, id: \.self) { Text($0).tag($0) }
-                                }
-                                .labelsHidden().fixedSize()
-                            }
-                        }
-
-                        Text(settings.hasKey
-                             ? "Your key stays in this Mac's Keychain and goes only to \(settings.provider.name). Dictation works without one."
-                             : "Dictation works without a key. To rewrite text and clean up spoken lists and corrections, pick a service, click “Get a free key”, sign in, and paste the key here.")
-                            .font(.callout).foregroundStyle(UI.secondary).fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(18)
-                    }
-                }
-                .onChange(of: settings.provider) { models = []; testResult = nil }
-                .task(id: "\(settings.provider.rawValue) \(settings.hasKey)") {
-                    guard settings.hasKey else { return }
-                    models = (try? await Rewriter.models(settings.provider, key: settings.apiKey)) ?? []
-                }
-
-                section("Voice") {
-                    RowGroup {
-                        FormRow(title: "I speak", detail: "Urdu + English understands both, even mixed in one sentence") {
-                            LanguagePicker(selection: $settings.voiceLocale).labelsHidden().fixedSize()
-                        }
-                        FormRow(title: "Write in", detail: "One switch for every app; ⌥7 or the menu bar changes it") {
-                            Picker("Write in", selection: $settings.writeIn) {
-                                ForEach(Settings.writeInChoices, id: \.self) { Text(Settings.writeInTitle($0)).tag($0) }
-                            }
-                            .labelsHidden().fixedSize()
-                        }
-                        FormRow(title: "Microphone") {
-                            Picker("Microphone", selection: $settings.micID) {
-                                Text("System default").tag(0)
-                                ForEach(microphones, id: \.id) { Text($0.name).tag($0.id) }
-                            }
-                            .labelsHidden().fixedSize()
-                        }
-                        FormRow(title: "Clean up with AI", detail: "Fillers, take-backs like “scratch that”, spoken lists, punctuation") {
-                            Toggle("Clean up with AI", isOn: $settings.cleanUpVoice).toggleStyle(.switch).labelsHidden()
-                        }
-                        if settings.cleanUpVoice {
-                            FormRow(title: "How much to change", detail: settings.cleanupLevel.detail) {
-                                LevelSlider(level: $settings.cleanupLevel)
-                            }
-                        }
-                        FormRow(title: "Whisper mode", detail: "Boosts a quiet voice, for open offices") {
-                            Toggle("Whisper mode", isOn: $settings.boostQuietVoice).toggleStyle(.switch).labelsHidden()
-                        }
-                    }
-                    Text("Speech becomes text on this Mac. Simple cleanup (fillers, spoken punctuation) is instant and offline; corrections, spoken lists and app styles use your AI key.")
-                        .font(.callout).foregroundStyle(UI.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-
-                section("Behavior") {
-                    RowGroup {
-                        FormRow(title: "Show the resting bar", detail: "A small bar marks where the pill appears; drag it to move the pill") {
-                            Toggle("Show the resting bar", isOn: $settings.showRestingBar).toggleStyle(.switch).labelsHidden()
-                                .onChange(of: settings.showRestingBar) { HUD.hide() } // show or remove it right away
-                        }
-                        FormRow(title: "Show 3 versions in the palette", detail: "Off: the first result replaces your text right away") {
-                            Toggle("Show 3 versions in the palette", isOn: $settings.showVersions).toggleStyle(.switch).labelsHidden()
-                        }
-                        FormRow(title: "Open Reword at login", detail: loginError) {
-                            Toggle("Open Reword at login", isOn: Binding(get: { loginOn }, set: { on in
-                                do { try LoginItem.set(on); loginError = nil } catch { loginError = error.localizedDescription }
-                                loginOn = LoginItem.isOn
-                            }))
-                            .toggleStyle(.switch).labelsHidden()
-                        }
-                    }
-                }
-
-                section("Your style") {
-                    Text("Notes Reword follows in every rewrite and cleanup").font(.callout).foregroundStyle(UI.secondary)
-                    TextField("Tone notes", text: $settings.toneNotes,
-                              prompt: Text("Warm but to the point. Short sentences. Keep my emojis."), axis: .vertical)
-                        .textFieldStyle(.roundedBorder).lineLimit(3...6).labelsHidden()
-                }
-
-                section("Shortcuts") {
-                    RowGroup {
-                        ForEach(Hotkeys.actions, id: \.id) { action in
-                            FormRow(title: action.title) { HotkeyRecorder(id: action.id) }
-                        }
-                        FlowLayout(spacing: 14) {
-                            Text("Fixed:").foregroundStyle(UI.secondary)
-                            fixed("hold fn", "dictate")
-                            fixed("fn fn", "hands-free")
-                            fixed("fn ⌃", "voice command")
-                            fixed("⌘Z", "undo")
-                        }
-                        .font(.callout)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 18).padding(.vertical, 12)
-                    }
-                }
-
-                section("Developer") {
-                    RowGroup {
-                        FormRow(title: "Keep a log", detail: "What Reword heard, sent and got back, with timings. Includes your text, never your key.") {
-                            Toggle("Keep a log", isOn: $settings.devMode).toggleStyle(.switch).labelsHidden()
-                        }
-                        if settings.devMode {
-                            HStack {
-                                Button("Copy log") { TextBridge.copy(Log.shareable()) }
-                                Button("Open log") { NSWorkspace.shared.open(Log.url) } // Console shows it live
-                                Button("Clear") { Log.clear() }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 18).padding(.vertical, 12)
-                        }
-                    }
-                }
-                .onChange(of: settings.devMode) { if settings.devMode { Log.add("Developer mode on · Reword \(Updates.version)") } }
             }
             .pagePadding()
-            .frame(maxWidth: 780, alignment: .leading)
+            .frame(maxWidth: 720, alignment: .leading)
             .frame(maxWidth: .infinity)
+        }
+        .onChange(of: settings.provider) { models = []; testResult = nil }
+        .task(id: "\(settings.provider.rawValue) \(settings.hasKey)") {
+            guard settings.hasKey else { return }
+            models = (try? await Rewriter.models(settings.provider, key: settings.apiKey)) ?? []
+        }
+        .onChange(of: settings.devMode) { if settings.devMode { Log.add("Developer mode on · Reword \(Updates.version)") } }
+    }
+
+    // One short page per topic, each a single group of rows with one line of help: nothing to scroll past.
+
+    private var general: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                status(setup.isDone(.accessibility), "Accessibility on", "Accessibility off",
+                       "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+                status(setup.isDone(.microphone), "Microphone on", "Microphone off",
+                       "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")
+                if !setup.isDone(.fnKey) {
+                    status(false, "", "fn opens emoji", "x-apple.systempreferences:com.apple.Keyboard-Settings.extension")
+                }
+            }
+            RowGroup {
+                FormRow(title: "Appearance", detail: "The palette and the pill stay dark") {
+                    HStack(spacing: 10) { ForEach(Appearance.allCases, id: \.self) { appearanceTile($0) } }
+                }
+                FormRow(title: "Open Reword at login", detail: loginError) {
+                    Toggle("Open Reword at login", isOn: Binding(get: { loginOn }, set: { on in
+                        do { try LoginItem.set(on); loginError = nil } catch { loginError = error.localizedDescription }
+                        loginOn = LoginItem.isOn
+                    }))
+                    .toggleStyle(.switch).labelsHidden()
+                }
+                FormRow(title: "Show the resting bar", detail: "Drag it to choose where the pill appears") {
+                    Toggle("Show the resting bar", isOn: $settings.showRestingBar).toggleStyle(.switch).labelsHidden()
+                        .onChange(of: settings.showRestingBar) { HUD.hide() } // show or remove it right away
+                }
+            }
         }
     }
 
-    private func section(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.headline)
-            content()
+    private var ai: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            RowGroup {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Service").fontWeight(.medium)
+                    FlowLayout(spacing: 6) {
+                        ForEach(Provider.allCases) { provider in
+                            Chip(title: provider.name, selected: settings.provider == provider) { settings.provider = provider }
+                        }
+                    }
+                    Text(settings.provider.hint).font(.callout).foregroundStyle(UI.secondary)
+                    if settings.provider == .custom {
+                        TextField("Base URL", text: $settings.customURL, prompt: Text("https://api.example.com/v1/")).textFieldStyle(.roundedBorder)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading).padding(18)
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("API key").fontWeight(.medium)
+                    HStack(spacing: 8) {
+                        SecureField("API key", text: $settings.apiKey, prompt: Text("Paste your key"))
+                            .textFieldStyle(.roundedBorder).labelsHidden().onSubmit(test)
+                        Button("Test key", action: test).disabled(!settings.hasKey)
+                    }
+                    HStack {
+                        if let testResult {
+                            Text(testResult).font(.callout).foregroundStyle(testResult.hasPrefix("✓") ? UI.okText : UI.secondary)
+                        }
+                        Spacer()
+                        if let page = settings.provider.keyPage { Link("Get a free key", destination: page).font(.callout.weight(.medium)).foregroundStyle(UI.accentText) }
+                    }
+                }
+                .padding(18)
+
+                FormRow(title: "Model") {
+                    if models.isEmpty {
+                        TextField("Model", text: $settings.model, prompt: Text(settings.provider.fallbackModel))
+                            .textFieldStyle(.roundedBorder).labelsHidden().frame(width: 260)
+                    } else {
+                        // Keeps a model the user typed earlier selectable even if it isn't in the live list.
+                        Picker("Model", selection: Binding(get: { settings.activeModel }, set: { settings.model = $0 })) {
+                            ForEach(models.contains(settings.activeModel) ? models : [settings.activeModel] + models, id: \.self) { Text($0).tag($0) }
+                        }
+                        .labelsHidden().fixedSize()
+                    }
+                }
+                FormRow(title: "Offline mode", detail: "Nothing leaves this Mac. Apple's on-device model does the work: slower, and best in English") {
+                    Toggle("Offline mode", isOn: $settings.offlineMode).toggleStyle(.switch).labelsHidden()
+                }
+            }
+            Text(settings.hasKey ? "Your key stays in this Mac's Keychain and goes only to \(settings.provider.name)."
+                                 : "Dictation works without a key. A free key adds cleanup and rewriting.")
+                .font(.callout).foregroundStyle(UI.secondary)
+        }
+    }
+
+    private var voice: some View {
+        RowGroup {
+            FormRow(title: "I speak", detail: "Urdu + English understands both, even in one sentence") {
+                LanguagePicker(selection: $settings.voiceLocale).labelsHidden().fixedSize()
+            }
+            FormRow(title: "Write in", detail: "One switch for every app; ⌥7 or the menu bar changes it") {
+                Picker("Write in", selection: $settings.writeIn) {
+                    ForEach(Settings.writeInChoices, id: \.self) { Text(Settings.writeInTitle($0)).tag($0) }
+                }
+                .labelsHidden().fixedSize()
+            }
+            FormRow(title: "Microphone") {
+                Picker("Microphone", selection: $settings.micID) {
+                    Text("System default").tag(0)
+                    ForEach(microphones, id: \.id) { Text($0.name).tag($0.id) }
+                }
+                .labelsHidden().fixedSize()
+            }
+            FormRow(title: "Whisper mode", detail: "Boosts a quiet voice, for open offices") {
+                Toggle("Whisper mode", isOn: $settings.boostQuietVoice).toggleStyle(.switch).labelsHidden()
+            }
+            FormRow(title: "Clean up with AI", detail: "Fillers, take-backs like “scratch that”, lists, punctuation") {
+                Toggle("Clean up with AI", isOn: $settings.cleanUpVoice).toggleStyle(.switch).labelsHidden()
+            }
+            if settings.cleanUpVoice {
+                FormRow(title: "How much to change", detail: settings.cleanupLevel.detail) {
+                    LevelSlider(level: $settings.cleanupLevel)
+                }
+            }
+        }
+    }
+
+    private var style: some View {
+        RowGroup {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Your style").fontWeight(.medium)
+                Text("Notes Reword follows in every rewrite and cleanup").font(.callout).foregroundStyle(UI.secondary)
+                TextField("Tone notes", text: $settings.toneNotes,
+                          prompt: Text("Warm but to the point. Short sentences. Keep my emojis."), axis: .vertical)
+                    .textFieldStyle(.roundedBorder).lineLimit(3...6).labelsHidden()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(18)
+            FormRow(title: "Show 3 versions in the palette", detail: "Off: the first result replaces your text right away") {
+                Toggle("Show 3 versions in the palette", isOn: $settings.showVersions).toggleStyle(.switch).labelsHidden()
+            }
+            FormRow(title: "Per-app tone, language and changes", detail: "Casual in WhatsApp, formal in Mail") {
+                Button("Open App styles") { nav.tab = .styles }
+            }
+        }
+    }
+
+    private var shortcuts: some View {
+        RowGroup {
+            ForEach(Hotkeys.actions, id: \.id) { action in
+                FormRow(title: action.title) { HotkeyRecorder(id: action.id) }
+            }
+            FlowLayout(spacing: 14) {
+                Text("Fixed:").foregroundStyle(UI.secondary)
+                fixed("hold fn", "dictate")
+                fixed("fn fn", "hands-free")
+                fixed("fn ⌃", "voice command")
+                fixed("⌘Z", "undo")
+            }
+            .font(.callout)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 18).padding(.vertical, 12)
+        }
+    }
+
+    private var advanced: some View {
+        RowGroup {
+            FormRow(title: "Reword \(Updates.version)", detail: "Updates also arrive on their own, with a notification") {
+                Button("Check for Updates") { Task { await Updates.installLatest() } }
+            }
+            FormRow(title: "Keep a log", detail: "What Reword heard, sent and got back. Includes your text, never your key") {
+                Toggle("Keep a log", isOn: $settings.devMode).toggleStyle(.switch).labelsHidden()
+            }
+            if settings.devMode {
+                HStack {
+                    Button("Copy log") { TextBridge.copy(Log.shareable()) }
+                    Button("Open log") { NSWorkspace.shared.open(Log.url) } // Console shows it live
+                    Button("Clear") { Log.clear() }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 18).padding(.vertical, 12)
+            }
         }
     }
 
@@ -270,6 +283,11 @@ struct SettingsView: View {
             }
         }
     }
+}
+
+/// The Settings tabs, in the order they appear.
+enum SettingsPage: String, CaseIterable {
+    case general = "General", ai = "AI", voice = "Voice", style = "Style", shortcuts = "Shortcuts", advanced = "Advanced"
 }
 
 /// Click, then press the new shortcut. Esc cancels, Delete resets to the default.
