@@ -99,6 +99,7 @@ final class Dictation {
             return HUD.show("Allow the microphone for Reword in Privacy & Security › Microphone", .error)
         }
         app = Library.appName(NSWorkspace.shared.frontmostApplication?.localizedName)
+        FocusedField.wakeAccessibility() // now, so Electron apps have their text boxes ready when fn is released
         fieldText = FocusedField.textBeforeCursor()
         if mode == .command { selection = Task { await TextBridge.copySelection() } }
         do {

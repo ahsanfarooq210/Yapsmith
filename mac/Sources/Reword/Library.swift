@@ -99,12 +99,26 @@ enum FocusedField {
         return (field, text)
     }
 
-    /// Whether the focused element takes typing. When it doesn't, a paste would go nowhere.
+    /// Chromium and Electron apps (Claude, Slack, VS Code, Discord…) keep their accessibility tree off until a client
+    /// asks for it, and until then their text boxes look like nothing. Wispr Flow asks the same way; other apps ignore it.
+    static func wakeAccessibility() {
+        guard let app = NSWorkspace.shared.frontmostApplication else { return }
+        AXUIElementSetAttributeValue(AXUIElementCreateApplication(app.processIdentifier), "AXManualAccessibility" as CFString, kCFBooleanTrue)
+    }
+
+    /// Whether a paste would land somewhere. Only a focused element that is clearly not text says no: when macOS reports
+    /// no focus at all (some apps don't support accessibility), the paste goes ahead as it always did.
     static var canType: Bool {
+        wakeAccessibility()
+        let app = NSWorkspace.shared.frontmostApplication
         let system = AXUIElementCreateSystemWide()
         var focused: CFTypeRef?
         guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
-              let element = focused, CFGetTypeID(element) == AXUIElementGetTypeID() else { return false }
+              let element = focused, CFGetTypeID(element) == AXUIElementGetTypeID() else {
+            let finder = app?.bundleIdentifier == "com.apple.finder" // the desktop: truly nowhere to type
+            Log.add("Focus unknown in \(app?.localizedName ?? "?"): \(finder ? "offer to copy" : "paste anyway")")
+            return !finder
+        }
         let field = element as! AXUIElement
         var role: CFTypeRef?
         AXUIElementCopyAttributeValue(field, kAXRoleAttribute as CFString, &role)
@@ -112,7 +126,9 @@ enum FocusedField {
         var settable = DarwinBoolean(false)
         if AXUIElementIsAttributeSettable(field, kAXValueAttribute as CFString, &settable) == .success, settable.boolValue { return true }
         var ancestor: CFTypeRef? // set on editable web content, whose role is often just a group
-        return AXUIElementCopyAttributeValue(field, "AXEditableAncestor" as CFString, &ancestor) == .success
+        if AXUIElementCopyAttributeValue(field, "AXEditableAncestor" as CFString, &ancestor) == .success { return true }
+        Log.add("Not a text box in \(app?.localizedName ?? "?"): \(role as? String ?? "no role")")
+        return false
     }
 
     static func textBeforeCursor(limit: Int = 400) -> String? {
