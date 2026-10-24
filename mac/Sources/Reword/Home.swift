@@ -21,6 +21,8 @@ enum HomeTab: String, CaseIterable, Identifiable {
 final class Navigation: ObservableObject {
     static let shared = Navigation()
     @Published var tab: HomeTab? = .home
+    @Published var settingsPage = SettingsPage.general
+    @Published var historyEntry: HistoryEntry.ID? // the entry History shows in detail
 }
 
 struct HomeView: View {
@@ -52,7 +54,7 @@ struct HomeView: View {
 
     @ViewBuilder private var page: some View {
         switch nav.tab ?? .home {
-        case .start, .home: DashboardView(nav: nav, history: history, settings: settings, library: library)
+        case .start, .home: DashboardView(nav: nav, history: history, settings: settings)
         case .history: HistoryView(history: history)
         case .dictionary: DictionaryView(library: library)
         case .snippets: SnippetsView(library: library)
@@ -144,22 +146,17 @@ struct HomeView: View {
 
 // MARK: Home
 
+/// One number, one hint and the last few entries. Shortcuts and words have their own pages.
 struct DashboardView: View {
     @ObservedObject var nav: Navigation
     @ObservedObject var history: History
     @ObservedObject var settings: Settings
-    @ObservedObject var library: Library
-    @State private var filter = HistoryFilter.all
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
-                HStack(alignment: .bottom, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(greeting).font(.system(size: 26, weight: .semibold))
-                        Text("Hold \(Text.key("fn")) and talk to type anywhere. Select text and press \(Text.key("⌥2")) to rewrite it.")
-                            .foregroundStyle(UI.secondary)
-                    }
+            VStack(alignment: .leading, spacing: 28) {
+                HStack(alignment: .firstTextBaseline, spacing: 16) {
+                    Text(greeting).font(.system(size: 26, weight: .semibold))
                     Spacer(minLength: 0)
                     Menu {
                         LanguagePicker(selection: $settings.voiceLocale).pickerStyle(.inline)
@@ -169,20 +166,11 @@ struct DashboardView: View {
                     .fixedSize()
                     .help("The language you speak")
                 }
-
-                stats
-
-                Columns(sideWidth: 260) {
-                    recent
-                } side: {
-                    VStack(alignment: .leading, spacing: 16) {
-                        shortcuts
-                        dictionary
-                    }
-                }
+                hero
+                tryIt
+                recent
             }
-            .pagePadding()
-            .frame(maxWidth: 1040, alignment: .leading)
+            .columnPage()
         }
     }
 
@@ -194,137 +182,77 @@ struct DashboardView: View {
         }
     }
 
-    private var stats: some View {
-        let top = history.topAction
-        return HStack(spacing: 1) {
-            stat("Today", "\(history.today)", "rewrites and dictations")
-            stat("This week", "\(history.thisWeek)", "\(history.entries.count) in total")
-            stat("Words spoken", history.wordsSpoken.formatted(), history.wordsPerMinute.map { "\($0) words a minute" } ?? "hold fn to start")
-            stat("Top action", top ?? "–", top.map { action in "used \(history.entries.filter { $0.action == action }.count) times" } ?? "nothing yet")
+    private var hero: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(Duration.seconds(history.timeSaved).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated)))
+                    .font(.system(size: 48, weight: .semibold)).foregroundStyle(UI.ink)
+                Text("saved by talking instead of typing").foregroundStyle(UI.secondary)
+            }
+            .accessibilityElement(children: .combine)
+            .help("Compared with typing the same words at 40 words a minute")
+            FlowLayout(spacing: 8) {
+                ForEach(Array(details.enumerated()), id: \.offset) { index, item in
+                    if index > 0 { Text("·").foregroundStyle(UI.tertiary).accessibilityHidden(true) }
+                    Text(item.text).help(item.help)
+                }
+            }
+            .font(.callout).foregroundStyle(UI.secondary)
+            .padding(.top, 8)
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .background(UI.border)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(UI.border))
     }
 
-    private func stat(_ title: String, _ value: String, _ caption: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.callout).foregroundStyle(UI.secondary)
-            Text(value).font(.system(size: 24, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6)
-            Text(caption).font(.callout).foregroundStyle(UI.secondary).lineLimit(1)
+    /// The numbers behind the big one, in one quiet line.
+    private var details: [(text: String, help: String)] {
+        var items = [
+            ("\(history.today) today", "Dictations and rewrites today"),
+            ("\(history.thisWeek) this week", "\(history.entries.count) in total"),
+            ("\(history.wordsSpoken.formatted()) words spoken", "Across all your dictations"),
+        ]
+        if let speed = history.wordsPerMinute { items.append(("\(speed) words a minute", "How fast you talk when dictating")) }
+        if history.streak > 1 { items.append(("\(history.streak)-day streak", "Days in a row you used Reword")) }
+        return items
+    }
+
+    private var tryIt: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "mic").foregroundStyle(UI.accentText).accessibilityHidden(true)
+            Text("Try it: hold \(Text.key("fn")) and talk in any app, or select text and press \(Text.key(Hotkeys.shortcut("palette").label)).")
+                .foregroundStyle(UI.secondary)
         }
-        .padding(.horizontal, 18).padding(.vertical, 16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(UI.surface)
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10).fill(UI.subtle))
     }
 
     private var recent: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
                 Text("Recent").font(.headline)
                 Spacer()
-                Picker("Show", selection: $filter) {
-                    ForEach(HistoryFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
                 if !history.entries.isEmpty { Button("See all") { nav.tab = .history }.buttonStyle(.link).foregroundStyle(UI.accentText) }
             }
-            .padding(.bottom, 6)
-            let shown = Array(filter.apply(history.entries).prefix(5))
             if history.entries.isEmpty {
-                emptyState.padding(.top, 8)
-            } else if shown.isEmpty {
-                Text("Nothing here yet.").foregroundStyle(UI.tertiary).padding(.vertical, 14)
+                Text("Your dictations and rewrites show up here.")
+                    .foregroundStyle(UI.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(18)
+                    .background(RoundedRectangle(cornerRadius: 12).strokeBorder(UI.field, style: StrokeStyle(lineWidth: 1, dash: [5])))
             } else {
-                ForEach(DayGroup.split(shown)) { group in
-                    Text(group.title).font(.caption.weight(.medium)).foregroundStyle(UI.tertiary).padding(.top, 10)
-                    ForEach(group.entries) { entry in
-                        RecentRow(entry: entry)
-                        if entry.id != group.entries.last?.id { Rectangle().fill(UI.divider).frame(height: 1) }
+                RowGroup {
+                    ForEach(history.entries.prefix(5)) { entry in
+                        Button { nav.historyEntry = entry.id; nav.tab = .history } label: {
+                            HistoryLine(entry: entry, when: entry.date.formatted(.relative(presentation: .named)))
+                                .padding(.horizontal, 16).padding(.vertical, 11).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            Button("Copy result") { TextBridge.copy(entry.result) }
+                            Button("Copy original") { TextBridge.copy(entry.original) }
+                        }
                     }
                 }
             }
-        }
-    }
-
-    private var emptyState: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Rewrite your first message").font(.system(size: 15, weight: .semibold))
-            Text("Hold fn and talk in any app, or select some text in Slack, WhatsApp or Mail and press ⌥2. It all shows up here.")
-                .foregroundStyle(UI.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(18)
-        .background(RoundedRectangle(cornerRadius: 12).strokeBorder(UI.field, style: StrokeStyle(lineWidth: 1, dash: [5])))
-    }
-
-    private var shortcuts: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Shortcuts").font(.headline)
-            shortcut("Rewrite palette", Hotkeys.shortcut("palette").label)
-            shortcut("Rephrase", Hotkeys.shortcut("rephrase").label)
-            shortcut("Shorten", Hotkeys.shortcut("shorten").label)
-            shortcut("Formalize", Hotkeys.shortcut("formalize").label)
-            Rectangle().fill(UI.divider).frame(height: 1)
-            shortcut("Dictate", "hold fn")
-            shortcut("Hands-free", "fn fn")
-            shortcut("Voice command", "fn ⌃")
-            shortcut("Paste last dictation", Hotkeys.shortcut("pasteLast").label)
-            shortcut("Undo a rewrite", "⌘Z")
-            Button("Change shortcuts") { nav.tab = .settings }.buttonStyle(.link).foregroundStyle(UI.accentText).padding(.top, 2)
-        }
-        .card(padding: 16)
-    }
-
-    private func shortcut(_ title: String, _ keys: String) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            KeyCap(keys)
-        }
-    }
-
-    private var dictionary: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Always spelled right").font(.headline)
-            if library.words.isEmpty {
-                Text("Names and words Reword should always hear and spell right.").font(.callout).foregroundStyle(UI.secondary)
-            } else {
-                FlowLayout(spacing: 6) {
-                    ForEach(library.words.prefix(3), id: \.self) { Tag(text: $0) }
-                    if library.words.count > 3 { Tag(text: "+\(library.words.count - 3)") }
-                }
-            }
-            Button("Add a word") { nav.tab = .dictionary }.buttonStyle(.link).foregroundStyle(UI.accentText)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .card(padding: 16)
-    }
-}
-
-private struct RecentRow: View {
-    let entry: HistoryEntry
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            AppIcon(name: entry.app, size: 32)
-            VStack(alignment: .leading, spacing: 4) {
-                ChangeText(original: entry.original, result: entry.result)
-                Text(entry.meta).font(.caption).foregroundStyle(UI.tertiary)
-            }
-            Spacer(minLength: 8)
-            Button { TextBridge.copy(entry.result) } label: {
-                Image(systemName: "doc.on.doc").frame(width: 28, height: 28).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).foregroundStyle(UI.tertiary)
-            .help("Copy result").accessibilityLabel("Copy result")
-        }
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contextMenu {
-            Button("Copy result") { TextBridge.copy(entry.result) }
-            Button("Copy original") { TextBridge.copy(entry.original) }
         }
     }
 }

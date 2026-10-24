@@ -254,6 +254,9 @@ extension View {
 
     /// Standard page padding inside the panel.
     func pagePadding() -> some View { padding(.horizontal, 36).padding(.top, 32).padding(.bottom, 36) }
+
+    /// One centered column as wide as Settings: Home, Settings and the Library pages.
+    func columnPage() -> some View { pagePadding().frame(maxWidth: 720, alignment: .leading).frame(maxWidth: .infinity) }
 }
 
 extension Text {

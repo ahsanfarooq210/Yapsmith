@@ -145,7 +145,7 @@ final class Palette: ObservableObject {
         let panel = panel ?? makePanel()
         self.panel = panel
         let mouse = NSEvent.mouseLocation
-        let size = NSSize(width: 600, height: 560)
+        let size = NSSize(width: 600, height: 620)
         let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
         var origin = NSPoint(x: mouse.x - size.width / 2, y: mouse.y - size.height - 20)
         if let frame = screen?.visibleFrame {
@@ -182,7 +182,7 @@ struct PaletteView: View {
             if palette.versions.isEmpty { actions } else { results }
             footer
         }
-        .frame(width: 600, height: 560, alignment: .top)
+        .frame(width: 600, height: 620, alignment: .top)
         .background(RoundedRectangle(cornerRadius: 14).fill(UI.surface))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(UI.border))
         .clipShape(RoundedRectangle(cornerRadius: 14))
@@ -260,13 +260,10 @@ struct PaletteView: View {
                             }
                         }
                         .padding(.horizontal, 8)
-                        label("Translate").padding(.horizontal, 8).padding(.top, 12)
+                        // One grid so every action shows without scrolling.
+                        label("Translate and more").padding(.horizontal, 8).padding(.top, 12)
                         LazyVGrid(columns: columns, spacing: 2) {
-                            ForEach(Action.languages) { actionRow($0, shortcut: nil) }
-                        }
-                        label("Prompts and replies").padding(.horizontal, 8).padding(.top, 12)
-                        LazyVGrid(columns: columns, spacing: 2) {
-                            ForEach(Action.extras) { actionRow($0, shortcut: nil) }
+                            ForEach(Action.languages + Action.extras) { actionRow($0, shortcut: nil) }
                         }
                     }
                     .padding(10)

@@ -207,7 +207,10 @@ enum KeyGate {
         alert.informativeText = "Dictation works without one. For this, add a free key from Google Gemini, Groq or OpenRouter. It takes about a minute, and the key stays on this Mac."
         alert.addButton(withTitle: "Add a free key")
         alert.addButton(withTitle: "Not now")
-        if alert.runModal() == .alertFirstButtonReturn { (NSApp.delegate as? AppDelegate)?.showHome(.settings) }
+        if alert.runModal() == .alertFirstButtonReturn {
+            Navigation.shared.settingsPage = .ai
+            (NSApp.delegate as? AppDelegate)?.showHome(.settings)
+        }
         return false
     }
 }
@@ -284,6 +287,12 @@ enum SelfTest {
         let brief = Rewriter.systemPrompt(Action.promptEngineer, length: .same, count: 1, notes: "")
         precondition(brief.contains("Done when") && brief.contains("in English"), "Prompt Engineer writes an English brief")
         precondition(!Rewriter.systemPrompt(Action.reply, length: .same, count: 1, notes: "").contains("only rewrite"), "a reply isn't a rewrite")
+        precondition(History.timeSaved(words: 400, speaking: 120) == 480, "400 words: 10 min to type, 2 spoken")
+        precondition(History.timeSaved(words: 10, speaking: 60) == 0, "never negative")
+        let day = { (back: Int) in Calendar.current.date(byAdding: .day, value: -back, to: Calendar.current.startOfDay(for: .now))! }
+        precondition(History.streak([day(0), day(1), day(2), day(4)], today: .now) == 3)
+        precondition(History.streak([day(1), day(2)], today: .now) == 2, "not yet today still counts")
+        precondition(History.streak([day(3)], today: .now) == 0)
         print("self-test passed")
     }
 }
@@ -304,11 +313,14 @@ enum Snapshot {
             ("0-start", { Navigation.shared.tab = .start }, home, NSSize(width: 980, height: 1100)),
             ("1-home", { Navigation.shared.tab = .home }, home, NSSize(width: 980, height: 760)),
             ("2-history", { Navigation.shared.tab = .history }, home, NSSize(width: 980, height: 660)),
-            ("3-settings", { Navigation.shared.tab = .settings }, home, NSSize(width: 980, height: 1500)),
+        ] + SettingsPage.allCases.enumerated().map { index, page in
+            ("3-settings-\(index)-\(page)", { Navigation.shared.tab = .settings; Navigation.shared.settingsPage = page }, home,
+             NSSize(width: 980, height: 760))
+        } + [
             ("6-dictionary", { Navigation.shared.tab = .dictionary }, home, NSSize(width: 980, height: 660)),
             ("7-snippets", { Navigation.shared.tab = .snippets }, home, NSSize(width: 980, height: 660)),
             ("8-styles", { Navigation.shared.tab = .styles }, home, NSSize(width: 980, height: 660)),
-            ("4-palette", {}, paletteView, NSSize(width: 600, height: 560)),
+            ("4-palette", {}, paletteView, NSSize(width: 600, height: 620)),
             ("5-versions", {
                 palette.lastAction = Action.rewrite[2]
                 palette.versions = [
@@ -316,7 +328,7 @@ enum Snapshot {
                     "I won't be able to make tomorrow's meeting. Can we move it to next week?",
                     "Unfortunately, I need to cancel tomorrow's meeting due to time constraints. Please suggest a time next week.",
                 ]
-            }, paletteView, NSSize(width: 600, height: 560)),
+            }, paletteView, NSSize(width: 600, height: 620)),
         ]
         for (name, prepare, view, size) in shots {
             prepare()
