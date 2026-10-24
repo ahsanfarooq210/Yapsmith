@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModels
 import Security
 
 struct Action: Identifiable, Hashable {
@@ -143,6 +144,8 @@ final class Settings: ObservableObject {
     @Published var micID: Int { didSet { defaults.set(micID, forKey: "micID") } } // 0 = system default
     @Published var boostQuietVoice: Bool { didSet { defaults.set(boostQuietVoice, forKey: "boostQuietVoice") } }
     @Published var cleanUpVoice: Bool { didSet { defaults.set(cleanUpVoice, forKey: "cleanUpVoice") } }
+    /// Nothing leaves the Mac: rewrites and cleanup use Apple's on-device model instead of the cloud key.
+    @Published var offlineMode: Bool { didSet { defaults.set(offlineMode, forKey: "offlineMode") } }
     @Published var cleanupLevel: CleanupLevel { didSet { defaults.set(cleanupLevel.rawValue, forKey: "cleanupLevel") } }
     /// "Write in" from the menu bar or ⌥7: one switch for every app. nil follows each app's style.
     @Published var writeIn: Script? { didSet { defaults.set(writeIn?.rawValue, forKey: "writeIn") } }
@@ -160,6 +163,10 @@ final class Settings: ObservableObject {
     @Published var appearance: Appearance { didSet { defaults.set(appearance.rawValue, forKey: "appearance") } } // applied by AppDelegate
 
     var hasKey: Bool { !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    /// Rewrites work with a cloud key, or on this Mac in Offline mode.
+    var canRewrite: Bool { hasKey || offlineMode }
+    /// What the palette, Home and the menu bar say is doing the AI work.
+    var aiLabel: String { offlineMode ? "On this Mac · offline" : hasKey ? "\(provider.name) · \(activeModel)" : "No AI key" }
     var activeModel: String { model.isEmpty || Self.retired.contains(model) ? provider.fallbackModel : model }
     /// Groq shut these down on 2026-08-16; a key tested before then may still have one saved.
     private static let retired: Set = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
@@ -179,6 +186,7 @@ final class Settings: ObservableObject {
         boostQuietVoice = defaults.bool(forKey: "boostQuietVoice")
         cleanUpVoice = defaults.bool(forKey: "cleanUpVoice")
         cleanupLevel = CleanupLevel(rawValue: defaults.string(forKey: "cleanupLevel") ?? "") ?? .balanced
+        offlineMode = defaults.bool(forKey: "offlineMode")
         writeIn = defaults.string(forKey: "writeIn").flatMap(Script.init)
         showVersions = defaults.bool(forKey: "showVersions")
         devMode = defaults.bool(forKey: "devMode")
@@ -287,6 +295,7 @@ enum Rewriter {
     /// One model call with the user's own key, straight to their provider.
     static func complete(system: String, text: String, timeout: TimeInterval = 60) async throws -> String {
         let settings = Settings.shared
+        if settings.offlineMode { return try await onDevice(system: system, text: text) }
         guard settings.hasKey else { throw RewordError(message: "Add a free AI key in Settings › AI to use this.") }
         let provider = settings.provider, model = settings.activeModel
         guard let url = URL(string: provider.baseURL + "chat/completions"), url.host != nil else {
@@ -314,6 +323,17 @@ enum Rewriter {
             throw RewordError(message: "\(provider.name) sent back nothing. Try again, or pick another model in Settings › AI.")
         }
         return output
+    }
+
+    /// Offline mode's model: Apple's, on this Mac. Slower and simpler than the cloud, but nothing leaves the Mac.
+    static func onDevice(system: String, text: String) async throws -> String {
+        guard case .available = SystemLanguageModel.default.availability else {
+            throw RewordError(message: "Offline mode needs Apple Intelligence. Turn it on in System Settings › Apple Intelligence & Siri.")
+        }
+        Log.add("On-device model: \(text.count) characters")
+        do { return try await LanguageModelSession(instructions: system).respond(to: text).content } catch {
+            throw RewordError(message: "The on-device model couldn't do this: \(error.localizedDescription)")
+        }
     }
 
     /// Chat models this key can use, best guess first (embedding, speech and image models left out).

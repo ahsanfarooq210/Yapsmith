@@ -393,8 +393,8 @@ struct PaletteView: View {
 
     private var footer: some View {
         HStack(spacing: 8) {
-            Circle().fill(settings.hasKey ? UI.ok : UI.warnText).frame(width: 7, height: 7)
-            Text(settings.hasKey ? "\(settings.provider.name) · \(settings.activeModel)" : "No AI key").lineLimit(1)
+            Circle().fill(settings.canRewrite ? UI.ok : UI.warnText).frame(width: 7, height: 7)
+            Text(settings.aiLabel).lineLimit(1)
             Spacer()
             Text(palette.versions.isEmpty ? "↵ run · ⌘1–7 quick · esc close" : "⌘1–3 pick · ↵ replace · esc close")
         }

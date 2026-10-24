@@ -67,6 +67,9 @@ struct SettingsView: View {
                         }
                         .padding(18)
 
+                        FormRow(title: "Offline mode", detail: "Nothing leaves this Mac. Apple's on-device model does the work: slower, and best in English") {
+                            Toggle("Offline mode", isOn: $settings.offlineMode).toggleStyle(.switch).labelsHidden()
+                        }
                         FormRow(title: "Model") {
                             if models.isEmpty {
                                 TextField("Model", text: $settings.model, prompt: Text(settings.provider.fallbackModel))

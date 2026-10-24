@@ -91,7 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             entry.title = "\(action.title)    \(Hotkeys.shortcut(id).label)"
         }
         let settings = Settings.shared
-        usageItem.title = "Reword \(Updates.version) · " + (settings.hasKey ? settings.provider.name : "dictation only (no AI key)")
+        usageItem.title = "Reword \(Updates.version) · " + (settings.offlineMode ? "offline" : settings.hasKey ? settings.provider.name : "dictation only (no AI key)")
         writeInItem.title = settings.writeIn == nil ? "Write in" : "Write in: \(Settings.writeInTitle(settings.writeIn))"
         for choice in writeInItem.submenu?.items ?? [] where !choice.isSeparatorItem {
             choice.state = Settings.writeInChoices[choice.tag] == settings.writeIn ? .on : .off
@@ -200,7 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 @MainActor
 enum KeyGate {
     static func allow(_ feature: String) -> Bool {
-        guard !Settings.shared.hasKey else { return true }
+        guard !Settings.shared.canRewrite else { return true }
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = "\(feature) needs a free AI key"

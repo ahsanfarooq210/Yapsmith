@@ -89,8 +89,8 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 2) {
                 navRow(.settings)
                 HStack(spacing: 8) {
-                    Circle().fill(settings.hasKey ? UI.ok : UI.warnText).frame(width: 7, height: 7)
-                    Text(settings.hasKey ? "\(settings.provider.name) · \(settings.activeModel)" : "Dictation only · no AI key")
+                    Circle().fill(settings.canRewrite ? UI.ok : UI.warnText).frame(width: 7, height: 7)
+                    Text(settings.canRewrite ? settings.aiLabel : "Dictation only · no AI key")
                         .lineLimit(1).truncationMode(.middle)
                 }
                 .font(.caption).foregroundStyle(UI.secondary).padding(.horizontal, 10).padding(.vertical, 2)
