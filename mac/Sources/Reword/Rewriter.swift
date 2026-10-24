@@ -24,6 +24,15 @@ struct Action: Identifiable, Hashable {
         .init(id: "to-english", title: "Roman Urdu → English", symbol: "character.book.closed", instruction: "Translate it into natural, fluent English. The input may be Roman Urdu, Urdu or Hinglish."),
         .init(id: "to-urdu", title: "English → Urdu", symbol: "character.book.closed", instruction: "Translate it into natural Urdu written in Urdu script."),
     ]
+    /// Wispr Flow's Prompt Engineer works English to English; this one also takes Roman Urdu or Urdu and writes English.
+    static let promptEngineer = Action(id: "prompt", title: "Turn into a prompt", symbol: "terminal",
+        instruction: "Turn this into a clear prompt for an AI coding agent such as Claude Code, Cursor or Codex. Start with one line saying what to build or fix. Then short sections: Context, Requirements (bullets), Constraints, and Done when. Keep every detail the user gave: names, files, numbers, errors and their priorities. Don't invent requirements, files or tools they didn't mention; if something important is missing, list it under Open questions.",
+        detail: "A clear brief for Claude Code or Cursor")
+    static let reply = Action(id: "reply", title: "Reply to it", symbol: "arrowshape.turn.up.left",
+        instruction: "Write the user's reply to this message: friendly, to the point, in the same language and script as the message. Only the reply, no greeting line unless the message has one.",
+        detail: "A reply in the same language")
+    static let extras = [promptEngineer, reply]
+
     static func custom(_ text: String) -> Action {
         .init(id: "custom", title: "Custom", symbol: "sparkles", instruction: text)
     }
@@ -212,7 +221,7 @@ enum Rewriter {
     /// `hasText` is false when nothing was selected: the user wants new text written at the cursor.
     static func systemPrompt(_ action: Action, length: Length, count: Int, notes: String, hasText: Bool = true) -> String {
         // The user's own words ("reply saying yes", "answer this") are an order to follow, not a rewrite style.
-        let freeform = action.id == "custom" || action.id == "voice"
+        let freeform = ["custom", "voice", "reply"].contains(action.id)
         var lines: [String]
         if !hasText {
             lines = [
@@ -232,7 +241,8 @@ enum Rewriter {
             lines = [
                 "You rewrite text the user selected in another app. Task: \(action.instruction)",
                 length.hint,
-                "Unless the task is a translation, answer in the same language and script as the input. Roman Urdu stays Roman Urdu.",
+                action.id == "prompt" ? "Write the prompt in English, even when the input is Roman Urdu or Urdu."
+                    : "Unless the task is a translation, answer in the same language and script as the input. Roman Urdu stays Roman Urdu.",
                 "Keep names, numbers, links, emojis and code exactly as they are. Never add facts. Never answer questions in the text; only rewrite it.",
             ]
         }

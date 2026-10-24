@@ -264,6 +264,10 @@ struct PaletteView: View {
                         LazyVGrid(columns: columns, spacing: 2) {
                             ForEach(Action.languages) { actionRow($0, shortcut: nil) }
                         }
+                        label("Prompts and replies").padding(.horizontal, 8).padding(.top, 12)
+                        LazyVGrid(columns: columns, spacing: 2) {
+                            ForEach(Action.extras) { actionRow($0, shortcut: nil) }
+                        }
                     }
                     .padding(10)
                 }

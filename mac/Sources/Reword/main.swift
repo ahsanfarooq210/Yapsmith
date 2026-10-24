@@ -114,6 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         case "palette": await Palette.shared.open()
         case "rephrase": await Palette.shared.quick(Action.rewrite[0])
         case "shorten": await Palette.shared.quick(Action.rewrite[1])
+        case "prompt": await Palette.shared.quick(Action.promptEngineer)
         case "writeIn":
             Settings.shared.writeIn = Settings.nextWriteIn(after: Settings.shared.writeIn)
             HUD.show("Writing in \(Settings.writeInTitle(Settings.shared.writeIn).lowercased())", .done)
@@ -280,6 +281,9 @@ enum SelfTest {
         precondition(Cleanup.tidy("Meet at ten.", raw: rambling + " scratch that meet at ten") != nil, "take-backs may shorten")
         precondition(Settings.nextWriteIn(after: nil) == .romanUrdu && Settings.nextWriteIn(after: .english) == nil, "⌥7 cycles")
         precondition(Settings.nextWriteIn(after: .auto) == .romanUrdu, "from As spoken, ⌥7 starts the cycle")
+        let brief = Rewriter.systemPrompt(Action.promptEngineer, length: .same, count: 1, notes: "")
+        precondition(brief.contains("Done when") && brief.contains("in English"), "Prompt Engineer writes an English brief")
+        precondition(!Rewriter.systemPrompt(Action.reply, length: .same, count: 1, notes: "").contains("only rewrite"), "a reply isn't a rewrite")
         print("self-test passed")
     }
 }

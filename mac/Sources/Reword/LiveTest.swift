@@ -151,6 +151,15 @@ enum LiveTest {
               "plain and rich text both came back")
         board.releaseGlobally()
 
+        do {
+            let spoken = "yaar login page pe ek bug hai, jab password ghalat ho to koi error nahi aata. isay theek karo aur test bhi likho"
+            let brief = try await Rewriter.run(Action.promptEngineer, text: spoken, count: 1)[0]
+            let english = !brief.lowercased().contains("yaar") && !brief.lowercased().contains("ghalat")
+            check("Prompt Engineer: Roman Urdu in, English brief out", english && brief.lowercased().contains("password") && brief.contains("Done when"), brief)
+            let reply = try await Rewriter.run(Action.reply, text: "Kal meeting 5 baje hai, aa jaoge?", count: 1)[0]
+            check("Reply keeps the message's language", reply.unicodeScalars.allSatisfy(\.isASCII) && !reply.isEmpty, reply)
+        } catch { check("Prompt Engineer and Reply", false, error.localizedDescription) }
+
         print("\n\(passed) passed, \(failed) failed")
     }
 }
