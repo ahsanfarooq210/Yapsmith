@@ -29,9 +29,7 @@ struct SettingsView: View {
                 case .advanced: advanced
                 }
             }
-            .pagePadding()
-            .frame(maxWidth: 720, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            .columnPage()
         }
         .onChange(of: settings.provider) { models = []; testResult = nil }
         .task(id: "\(settings.provider.rawValue) \(settings.hasKey)") {

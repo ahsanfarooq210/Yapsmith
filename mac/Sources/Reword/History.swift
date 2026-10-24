@@ -49,11 +49,6 @@ final class History: ObservableObject {
     var words: Int { entries.reduce(0) { $0 + $1.original.split(whereSeparator: \.isWhitespace).count } }
     private var voice: [HistoryEntry] { entries.filter(\.isVoice) }
     var wordsSpoken: Int { voice.reduce(0) { $0 + $1.original.split(whereSeparator: \.isWhitespace).count } }
-    /// Words per minute across all dictations, nil until there is one.
-    var wordsPerMinute: Int? {
-        let minutes = voice.compactMap(\.seconds).reduce(0, +) / 60
-        return minutes > 0 ? Int((Double(wordsSpoken) / minutes).rounded()) : nil
-    }
     /// Time dictating saved over typing the same words at 40 a minute, a typical typing speed.
     var timeSaved: TimeInterval { Self.timeSaved(words: wordsSpoken, speaking: voice.compactMap(\.seconds).reduce(0, +)) }
     nonisolated static func timeSaved(words: Int, speaking seconds: TimeInterval) -> TimeInterval {

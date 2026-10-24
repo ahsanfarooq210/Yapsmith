@@ -6,57 +6,42 @@ struct DictionaryView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                PageHeader(title: "Dictionary", subtitle: "Names and words Reword should always hear and spell right, in dictation and rewrites.")
-                Columns(sideWidth: 260) {
-                    VStack(alignment: .leading, spacing: 18) {
-                        HStack(spacing: 8) {
-                            TextField("Add a word", text: $word, prompt: Text("Add a word, like RipeSeed"))
-                                .textFieldStyle(.roundedBorder).controlSize(.large).onSubmit(add)
-                            Button("Add", action: add)
-                                .buttonStyle(.borderedProminent).tint(UI.accent).controlSize(.large)
-                                .disabled(word.trimmingCharacters(in: .whitespaces).isEmpty)
-                        }
-                        Text(library.words.count == 1 ? "1 word" : "\(library.words.count) words").font(.headline)
-                        if library.words.isEmpty {
-                            Text("No words yet. Reword also adds names you correct by hand after dictating.")
-                                .foregroundStyle(UI.secondary)
-                        } else {
-                            FlowLayout(spacing: 8) {
-                                ForEach(library.words, id: \.self) { item in
-                                    HStack(spacing: 2) {
-                                        Text(item)
-                                        Button { library.words.removeAll { $0 == item } } label: {
-                                            Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).frame(width: 22, height: 22).contentShape(Rectangle())
-                                        }
-                                        .buttonStyle(.plain).foregroundStyle(UI.tertiary).accessibilityLabel("Remove \(item)")
+            VStack(alignment: .leading, spacing: 20) {
+                PageHeader(title: "Dictionary", subtitle: "Names and words Reword should always hear and spell right.")
+                RowGroup {
+                    HStack(spacing: 8) {
+                        TextField("Add a word", text: $word, prompt: Text("Add a word, like RipeSeed"))
+                            .textFieldStyle(.roundedBorder).onSubmit(add)
+                        Button("Add", action: add)
+                            .buttonStyle(.borderedProminent).tint(UI.accent)
+                            .disabled(word.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                    .padding(.horizontal, 18).padding(.vertical, 12)
+                    if library.words.isEmpty {
+                        Text("No words yet.").foregroundStyle(UI.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 18).padding(.vertical, 14)
+                    } else {
+                        FlowLayout(spacing: 8) {
+                            ForEach(library.words, id: \.self) { item in
+                                HStack(spacing: 2) {
+                                    Text(item)
+                                    Button { library.words.removeAll { $0 == item } } label: {
+                                        Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).frame(width: 22, height: 22).contentShape(Rectangle())
                                     }
-                                    .padding(.leading, 12).padding(.trailing, 4).frame(height: 30)
-                                    .pill(UI.surface, border: UI.border)
+                                    .buttonStyle(.plain).foregroundStyle(UI.tertiary).accessibilityLabel("Remove \(item)")
                                 }
+                                .padding(.leading, 12).padding(.trailing, 4).frame(height: 30)
+                                .pill(UI.surface, border: UI.border)
                             }
                         }
+                        .padding(.horizontal, 18).padding(.vertical, 14)
                     }
-                } side: {
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text("What changes").font(.headline)
-                        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
-                            GridRow {
-                                Text("Without it").font(.caption.weight(.medium)).foregroundStyle(UI.secondary)
-                                Text("With it").font(.caption.weight(.medium)).foregroundStyle(UI.secondary)
-                            }
-                            GridRow { Text("ripe seed").foregroundStyle(UI.secondary); Text("RipeSeed").fontWeight(.medium) }
-                            GridRow { Text("cuber nettys").foregroundStyle(UI.secondary); Text("Kubernetes").fontWeight(.medium) }
-                            GridRow { Text("insha allah").foregroundStyle(UI.secondary); Text("InshaAllah").fontWeight(.medium) }
-                        }
-                        Text("Add people's names, product names and the Urdu words you type often. The spelling here is what Reword writes.")
-                            .font(.callout).foregroundStyle(UI.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(18)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(UI.subtle))
                 }
+                Text("Like “cuber nettys” → Kubernetes. Reword also adds names you fix by hand after dictating.")
+                    .font(.callout).foregroundStyle(UI.secondary)
             }
-            .pagePadding()
+            .columnPage()
         }
     }
 
@@ -75,7 +60,7 @@ struct SnippetsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 20) {
                 PageHeader(title: "Snippets", subtitle: "Say a short phrase while dictating and Reword types the full text.")
 
                 HStack(alignment: .bottom, spacing: 12) {
@@ -128,7 +113,7 @@ struct SnippetsView: View {
                     }
                 }
             }
-            .pagePadding()
+            .columnPage()
         }
     }
 }
@@ -143,7 +128,7 @@ struct StylesView: View {
     var body: some View {
         let apps = history.apps
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 20) {
                 PageHeader(title: "App styles", subtitle: "When you dictate, Reword checks which app you're in and writes in that app's tone and language.")
 
                 HStack(spacing: 10) {
@@ -174,7 +159,7 @@ struct StylesView: View {
                     addCard(apps)
                 }
             }
-            .pagePadding()
+            .columnPage()
         }
     }
 
