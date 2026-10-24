@@ -25,11 +25,25 @@ enum Script: String, Codable, CaseIterable {
     }
 }
 
+/// How much the AI may change a dictation. No level summarizes: every point the speaker made stays.
+enum CleanupLevel: String, Codable, CaseIterable {
+    case light = "Light", balanced = "Balanced", polished = "Polished"
+
+    var detail: String {
+        switch self {
+        case .light: "Your words as you said them, minus fillers and stutters"
+        case .balanced: "Also fixes take-backs like “scratch that” and spoken lists"
+        case .polished: "Also smooths the grammar so it reads well"
+        }
+    }
+}
+
 struct AppStyle: Codable, Identifiable, Hashable {
     var id = UUID()
     var app: String
     var tone: Tone
     var script: Script
+    var level: CleanupLevel? = nil // nil: the level chosen in Settings; styles saved before levels decode to nil
 }
 
 /// Dictionary words, snippets and per-app styles, kept in UserDefaults.
@@ -52,6 +66,16 @@ final class Library: ObservableObject {
             AppStyle(app: "Cursor", tone: .asSpoken, script: .english),
         ]
     }
+
+    /// Coding and AI tools, where "forward slash" means "/" and a branch name must stay a branch name.
+    nonisolated static let codingApps: Set<String> = [
+        "terminal", "iterm", "iterm2", "warp", "ghostty", "alacritty", "kitty", "wezterm", "hyper", "tabby",
+        "code", "visual studio code", "cursor", "windsurf", "zed", "xcode", "nova", "sublime text", "bbedit", "textmate",
+        "intellij idea", "pycharm", "webstorm", "goland", "rider", "clion", "phpstorm", "rubymine", "android studio", "fleet",
+        "claude", "chatgpt", "codex", "github desktop", "tower", "fork", "sourcetree", "postman", "insomnia", "tableplus",
+    ]
+
+    nonisolated static func isCodingApp(_ app: String) -> Bool { codingApps.contains(appName(app).lowercased()) }
 
     func style(for app: String) -> AppStyle? {
         let app = Self.appName(app)

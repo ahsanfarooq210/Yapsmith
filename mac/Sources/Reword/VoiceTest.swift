@@ -88,6 +88,17 @@ enum VoiceTest {
             check(name, ok(cleaned), String(format: "%.1fs · %@", Date().timeIntervalSince(start), cleaned))
         }
 
+        print("\n== Coding apps and cleanup levels ==")
+        let branch = await Cleanup.run("checkout release forward slash one point zero point seven", app: "Cursor", fieldText: nil)
+        check("Coding app writes release/1.0.7", branch.contains("release/1.0.7"), branch)
+        let rambling = "so basically the plan for tomorrow is that we meet the client at ten and then we go over the deck together before lunch"
+        for level in CleanupLevel.allCases {
+            Settings.shared.cleanupLevel = level
+            let cleaned = await Cleanup.run(rambling, app: "Notes", fieldText: nil)
+            check("\(level.rawValue) keeps every point", ["client", "ten", "deck", "lunch"].allSatisfy(cleaned.lowercased().contains), cleaned)
+        }
+        Settings.shared.cleanupLevel = .balanced
+
         print("\n\(passed) passed, \(failed) failed")
     }
 }
