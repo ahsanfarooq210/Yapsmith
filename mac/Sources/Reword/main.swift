@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var updateItem: NSMenuItem!
     private var homeWindow: NSWindow?
     private var actionItems: [NSMenuItem] = []
+    private var writeInItem: NSMenuItem!
     private var appearance: AnyCancellable?
     private let palette = Palette.shared
 
@@ -43,6 +44,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             menu.addItem(entry)
             actionItems.append(entry)
         }
+        writeInItem = NSMenuItem(title: "Write in", action: nil, keyEquivalent: "")
+        writeInItem.submenu = NSMenu()
+        for (index, script) in Settings.writeInChoices.enumerated() {
+            let choice = NSMenuItem(title: Settings.writeInTitle(script), action: #selector(chooseWriteIn(_:)), keyEquivalent: "")
+            choice.tag = index
+            choice.target = self
+            writeInItem.submenu?.addItem(choice)
+            if script == nil { writeInItem.submenu?.addItem(.separator()) }
+        }
+        menu.addItem(writeInItem)
         menu.addItem(.separator())
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         settings.target = self
@@ -81,6 +92,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         let settings = Settings.shared
         usageItem.title = "Reword \(Updates.version) · " + (settings.hasKey ? settings.provider.name : "dictation only (no AI key)")
+        writeInItem.title = settings.writeIn == nil ? "Write in" : "Write in: \(Settings.writeInTitle(settings.writeIn))"
+        for choice in writeInItem.submenu?.items ?? [] where !choice.isSeparatorItem {
+            choice.state = Settings.writeInChoices[choice.tag] == settings.writeIn ? .on : .off
+        }
+    }
+
+    @objc private func chooseWriteIn(_ sender: NSMenuItem) {
+        Settings.shared.writeIn = Settings.writeInChoices[sender.tag]
+        HUD.show("Writing in \(Settings.writeInTitle(Settings.shared.writeIn).lowercased())", .done)
     }
 
     @objc private func runAction(_ sender: NSMenuItem) {
@@ -94,6 +114,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         case "palette": await Palette.shared.open()
         case "rephrase": await Palette.shared.quick(Action.rewrite[0])
         case "shorten": await Palette.shared.quick(Action.rewrite[1])
+        case "writeIn":
+            Settings.shared.writeIn = Settings.nextWriteIn(after: Settings.shared.writeIn)
+            HUD.show("Writing in \(Settings.writeInTitle(Settings.shared.writeIn).lowercased())", .done)
         case "pasteLast":
             // For when the text landed in the wrong place, or the field lost it.
             guard let last = History.shared.entries.first(where: \.isVoice) else { return HUD.show("Nothing dictated yet", .error) }
@@ -255,6 +278,8 @@ enum SelfTest {
         let rambling = "so the plan for tomorrow is that we meet the client at ten and then we review the deck together before lunch"
         precondition(Cleanup.tidy("Meeting at ten.", raw: rambling) == nil, "a summary is refused")
         precondition(Cleanup.tidy("Meet at ten.", raw: rambling + " scratch that meet at ten") != nil, "take-backs may shorten")
+        precondition(Settings.nextWriteIn(after: nil) == .romanUrdu && Settings.nextWriteIn(after: .english) == nil, "⌥7 cycles")
+        precondition(Settings.nextWriteIn(after: .auto) == .romanUrdu, "from As spoken, ⌥7 starts the cycle")
         print("self-test passed")
     }
 }

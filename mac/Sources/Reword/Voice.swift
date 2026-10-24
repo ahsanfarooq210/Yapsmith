@@ -314,7 +314,11 @@ enum Cleanup {
     static func run(_ raw: String, app: String, fieldText: String?) async -> String {
         let quick = quickClean(raw, coding: Library.isCodingApp(app))
         guard Settings.shared.cleanUpVoice else { return quick }
-        let style = Library.shared.style(for: app)
+        var style = Library.shared.style(for: app)
+        // "Write in" wins over the app's own script, so one switch turns every app to English or Urdu.
+        if let script = Settings.shared.writeIn {
+            style = AppStyle(app: app, tone: style?.tone ?? .asSpoken, script: script, level: style?.level)
+        }
         let level = style?.level ?? Settings.shared.cleanupLevel
         // With a key every dictation gets the AI pass, like Wispr Flow: fillers, stutters and take-backs hide in plain speech.
         // Without one, only the slow on-device model is left, so it runs just when the speech clearly needs it.

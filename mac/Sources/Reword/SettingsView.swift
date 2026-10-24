@@ -98,6 +98,12 @@ struct SettingsView: View {
                         FormRow(title: "I speak", detail: "Urdu + English understands both, even mixed in one sentence") {
                             LanguagePicker(selection: $settings.voiceLocale).labelsHidden().fixedSize()
                         }
+                        FormRow(title: "Write in", detail: "One switch for every app; ⌥7 or the menu bar changes it") {
+                            Picker("Write in", selection: $settings.writeIn) {
+                                ForEach(Settings.writeInChoices, id: \.self) { Text(Settings.writeInTitle($0)).tag($0) }
+                            }
+                            .labelsHidden().fixedSize()
+                        }
                         FormRow(title: "Microphone") {
                             Picker("Microphone", selection: $settings.micID) {
                                 Text("System default").tag(0)

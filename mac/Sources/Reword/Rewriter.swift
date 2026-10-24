@@ -135,6 +135,19 @@ final class Settings: ObservableObject {
     @Published var boostQuietVoice: Bool { didSet { defaults.set(boostQuietVoice, forKey: "boostQuietVoice") } }
     @Published var cleanUpVoice: Bool { didSet { defaults.set(cleanUpVoice, forKey: "cleanUpVoice") } }
     @Published var cleanupLevel: CleanupLevel { didSet { defaults.set(cleanupLevel.rawValue, forKey: "cleanupLevel") } }
+    /// "Write in" from the menu bar or ⌥7: one switch for every app. nil follows each app's style.
+    @Published var writeIn: Script? { didSet { defaults.set(writeIn?.rawValue, forKey: "writeIn") } }
+    static let writeInChoices: [Script?] = [nil, .romanUrdu, .urdu, .english, .auto]
+
+    nonisolated static func writeInTitle(_ script: Script?) -> String {
+        script.map { $0 == .auto ? "As spoken" : $0.rawValue } ?? "Each app's style"
+    }
+
+    /// ⌥7 steps through the ones people switch between; "As spoken" stays in the menu.
+    nonisolated static func nextWriteIn(after script: Script?) -> Script? {
+        let cycle: [Script?] = [nil, .romanUrdu, .urdu, .english]
+        return cycle[((cycle.firstIndex(of: script) ?? 0) + 1) % cycle.count]
+    }
     @Published var appearance: Appearance { didSet { defaults.set(appearance.rawValue, forKey: "appearance") } } // applied by AppDelegate
 
     var hasKey: Bool { !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -157,6 +170,7 @@ final class Settings: ObservableObject {
         boostQuietVoice = defaults.bool(forKey: "boostQuietVoice")
         cleanUpVoice = defaults.bool(forKey: "cleanUpVoice")
         cleanupLevel = CleanupLevel(rawValue: defaults.string(forKey: "cleanupLevel") ?? "") ?? .balanced
+        writeIn = defaults.string(forKey: "writeIn").flatMap(Script.init)
         showVersions = defaults.bool(forKey: "showVersions")
         devMode = defaults.bool(forKey: "devMode")
         showRestingBar = defaults.bool(forKey: "showRestingBar")
