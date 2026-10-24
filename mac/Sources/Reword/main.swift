@@ -284,6 +284,12 @@ enum SelfTest {
         let brief = Rewriter.systemPrompt(Action.promptEngineer, length: .same, count: 1, notes: "")
         precondition(brief.contains("Done when") && brief.contains("in English"), "Prompt Engineer writes an English brief")
         precondition(!Rewriter.systemPrompt(Action.reply, length: .same, count: 1, notes: "").contains("only rewrite"), "a reply isn't a rewrite")
+        precondition(History.timeSaved(words: 400, speaking: 120) == 480, "400 words: 10 min to type, 2 spoken")
+        precondition(History.timeSaved(words: 10, speaking: 60) == 0, "never negative")
+        let day = { (back: Int) in Calendar.current.date(byAdding: .day, value: -back, to: Calendar.current.startOfDay(for: .now))! }
+        precondition(History.streak([day(0), day(1), day(2), day(4)], today: .now) == 3)
+        precondition(History.streak([day(1), day(2)], today: .now) == 2, "not yet today still counts")
+        precondition(History.streak([day(3)], today: .now) == 0)
         print("self-test passed")
     }
 }

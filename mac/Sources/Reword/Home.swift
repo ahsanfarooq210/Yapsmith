@@ -195,12 +195,13 @@ struct DashboardView: View {
     }
 
     private var stats: some View {
-        let top = history.topAction
+        let streak = history.streak
+        let saved = Duration.seconds(history.timeSaved).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
         return HStack(spacing: 1) {
-            stat("Today", "\(history.today)", "rewrites and dictations")
+            stat("Today", "\(history.today)", streak > 1 ? "\(streak) days in a row" : "rewrites and dictations")
             stat("This week", "\(history.thisWeek)", "\(history.entries.count) in total")
             stat("Words spoken", history.wordsSpoken.formatted(), history.wordsPerMinute.map { "\($0) words a minute" } ?? "hold fn to start")
-            stat("Top action", top ?? "–", top.map { action in "used \(history.entries.filter { $0.action == action }.count) times" } ?? "nothing yet")
+            stat("Time saved", saved, "vs typing at 40 words a minute")
         }
         .fixedSize(horizontal: false, vertical: true)
         .background(UI.border)
