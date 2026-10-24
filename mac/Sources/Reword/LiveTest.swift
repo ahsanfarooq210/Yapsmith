@@ -35,7 +35,9 @@ enum LiveTest {
 
         print("== Rewrites with \(settings.provider.name) · \(settings.activeModel) ==")
 
-        for action in Action.rewrite + Action.tones + Action.languages {
+        // REWORD_TEST_SKIP_ACTIONS=1 skips these 15 calls, which can use up a free per-minute limit before the later checks.
+        let skipActions = ProcessInfo.processInfo.environment["REWORD_TEST_SKIP_ACTIONS"] != nil
+        for action in skipActions ? [] : Action.rewrite + Action.tones + Action.languages {
             let input = action.id == "to-english" ? roman : english
             let start = Date()
             do {
@@ -150,6 +152,15 @@ enum LiveTest {
         check("Clipboard is restored after copy/paste", board.string(forType: .string) == "user's clipboard" && board.string(forType: .html) == "<b>rich</b>",
               "plain and rich text both came back")
         board.releaseGlobally()
+
+        do {
+            let spoken = "yaar login page pe ek bug hai, jab password ghalat ho to koi error nahi aata. isay theek karo aur test bhi likho"
+            let brief = try await Rewriter.run(Action.promptEngineer, text: spoken, count: 1)[0]
+            let english = !brief.lowercased().contains("yaar") && !brief.lowercased().contains("ghalat")
+            check("Prompt Engineer: Roman Urdu in, English brief out", english && brief.lowercased().contains("password") && brief.contains("Done when"), brief)
+            let reply = try await Rewriter.run(Action.reply, text: "Kal meeting 5 baje hai, aa jaoge?", count: 1)[0]
+            check("Reply keeps the message's language", reply.unicodeScalars.allSatisfy(\.isASCII) && !reply.isEmpty, reply)
+        } catch { check("Prompt Engineer and Reply", false, error.localizedDescription) }
 
         print("\n\(passed) passed, \(failed) failed")
     }

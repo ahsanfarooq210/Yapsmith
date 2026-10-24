@@ -5,7 +5,7 @@ struct HistoryView: View {
     @State private var query = ""
     @State private var filter = HistoryFilter.all
     @State private var app: String?
-    @State private var selected: HistoryEntry.ID?
+    @ObservedObject var nav = Navigation.shared
     @State private var confirmClear = false
 
     var body: some View {
@@ -14,7 +14,7 @@ struct HistoryView: View {
             (app == nil || entry.app == app)
                 && (query.isEmpty || entry.result.localizedCaseInsensitiveContains(query) || entry.original.localizedCaseInsensitiveContains(query))
         }
-        let current = shown.first { $0.id == selected } ?? shown.first
+        let current = shown.first { $0.id == nav.historyEntry } ?? shown.first
         VStack(alignment: .leading, spacing: 18) {
             PageHeader(title: "History", subtitle: "Your last 500 dictations and rewrites. Kept on this Mac only.") {
                 Button("Clear history…", role: .destructive) { confirmClear = true }.disabled(history.entries.isEmpty)
@@ -28,7 +28,7 @@ struct HistoryView: View {
                 Columns(sideWidth: 320, minMain: 280) {
                     list(shown, current: current?.id)
                 } side: {
-                    if let current { detail(current) }
+                    if let current { ScrollView { detail(current) } } // long dictations scroll instead of cutting off
                 }
             }
         }
@@ -49,10 +49,9 @@ struct HistoryView: View {
             }
             .padding(.horizontal, 10).frame(height: 30)
             .background(RoundedRectangle(cornerRadius: 8).strokeBorder(UI.field))
-            Picker("Show", selection: $filter) {
-                ForEach(HistoryFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            ForEach(HistoryFilter.allCases, id: \.self) { option in
+                Chip(title: option.rawValue, selected: filter == option) { filter = option }
             }
-            .pickerStyle(.segmented).labelsHidden().fixedSize()
             Picker("App", selection: $app) {
                 Text("All apps").tag(String?.none)
                 ForEach(history.apps.map(\.name), id: \.self) { Text($0).tag(String?.some($0)) }
@@ -75,18 +74,11 @@ struct HistoryView: View {
     }
 
     private func row(_ entry: HistoryEntry, isSelected: Bool) -> some View {
-        Button { selected = entry.id } label: {
-            HStack(alignment: .top, spacing: 12) {
-                AppIcon(name: entry.app, size: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(entry.result).lineLimit(1).fontWeight(isSelected ? .medium : .regular)
-                    Text("\(entry.app) · \(entry.action) · \(entry.date.formatted(date: .omitted, time: .shortened))")
-                        .font(.caption).foregroundStyle(UI.tertiary)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 9).fill(isSelected ? UI.tint : .clear))
+        Button { nav.historyEntry = entry.id } label: {
+            HistoryLine(entry: entry, when: entry.date.formatted(date: .omitted, time: .shortened))
+                .fontWeight(isSelected ? .medium : .regular)
+                .padding(.horizontal, 10).padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 8).fill(isSelected ? UI.tint : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -138,25 +130,25 @@ struct HistoryView: View {
     }
 }
 
-/// The result with what changed marked: cut words struck through, added words highlighted.
-struct ChangeText: View {
-    let original: String
-    let result: String
+/// One entry on one line: app, what Reword typed, when. Before and after live in History's detail pane.
+struct HistoryLine: View {
+    let entry: HistoryEntry
+    let when: String
 
     var body: some View {
-        let parts = WordDiff.diff(original, result)
-        if parts.allSatisfy({ $0.change == .same }) {
-            Text(result).lineLimit(3) // typed as said: nothing to mark
-        } else if Self.mostlySame(parts, original) {
-            Text(Self.marked(parts)).lineLimit(4)
-        } else {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(original).strikethrough().foregroundStyle(UI.tertiary).lineLimit(1)
-                Text(result).lineLimit(3)
-            }
+        HStack(spacing: 12) {
+            AppIcon(name: entry.app, size: 20)
+            Text(entry.result).lineLimit(1).foregroundStyle(UI.ink)
+            Spacer(minLength: 8)
+            Text(when).font(.callout).foregroundStyle(UI.tertiary).fixedSize()
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("\(entry.action) in \(entry.app)")
     }
+}
 
+/// The result with what changed marked: cut words struck through, added words highlighted.
+enum ChangeText {
     static func mostlySame(_ parts: [(word: String, change: WordDiff.Change)], _ original: String) -> Bool {
         parts.filter { $0.change == .same }.count * 2 >= original.split(whereSeparator: \.isWhitespace).count
     }
