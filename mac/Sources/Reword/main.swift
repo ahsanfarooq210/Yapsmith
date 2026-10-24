@@ -207,7 +207,10 @@ enum KeyGate {
         alert.informativeText = "Dictation works without one. For this, add a free key from Google Gemini, Groq or OpenRouter. It takes about a minute, and the key stays on this Mac."
         alert.addButton(withTitle: "Add a free key")
         alert.addButton(withTitle: "Not now")
-        if alert.runModal() == .alertFirstButtonReturn { (NSApp.delegate as? AppDelegate)?.showHome(.settings) }
+        if alert.runModal() == .alertFirstButtonReturn {
+            Navigation.shared.settingsPage = .ai
+            (NSApp.delegate as? AppDelegate)?.showHome(.settings)
+        }
         return false
     }
 }
@@ -310,11 +313,14 @@ enum Snapshot {
             ("0-start", { Navigation.shared.tab = .start }, home, NSSize(width: 980, height: 1100)),
             ("1-home", { Navigation.shared.tab = .home }, home, NSSize(width: 980, height: 760)),
             ("2-history", { Navigation.shared.tab = .history }, home, NSSize(width: 980, height: 660)),
-            ("3-settings", { Navigation.shared.tab = .settings }, home, NSSize(width: 980, height: 1500)),
+        ] + SettingsPage.allCases.enumerated().map { index, page in
+            ("3-settings-\(index)-\(page)", { Navigation.shared.tab = .settings; Navigation.shared.settingsPage = page }, home,
+             NSSize(width: 980, height: 760))
+        } + [
             ("6-dictionary", { Navigation.shared.tab = .dictionary }, home, NSSize(width: 980, height: 660)),
             ("7-snippets", { Navigation.shared.tab = .snippets }, home, NSSize(width: 980, height: 660)),
             ("8-styles", { Navigation.shared.tab = .styles }, home, NSSize(width: 980, height: 660)),
-            ("4-palette", {}, paletteView, NSSize(width: 600, height: 560)),
+            ("4-palette", {}, paletteView, NSSize(width: 600, height: 620)),
             ("5-versions", {
                 palette.lastAction = Action.rewrite[2]
                 palette.versions = [
@@ -322,7 +328,7 @@ enum Snapshot {
                     "I won't be able to make tomorrow's meeting. Can we move it to next week?",
                     "Unfortunately, I need to cancel tomorrow's meeting due to time constraints. Please suggest a time next week.",
                 ]
-            }, paletteView, NSSize(width: 600, height: 560)),
+            }, paletteView, NSSize(width: 600, height: 620)),
         ]
         for (name, prepare, view, size) in shots {
             prepare()

@@ -28,7 +28,7 @@ struct Action: Identifiable, Hashable {
     /// Wispr Flow's Prompt Engineer works English to English; this one also takes Roman Urdu or Urdu and writes English.
     static let promptEngineer = Action(id: "prompt", title: "Turn into a prompt", symbol: "terminal",
         instruction: "Turn this into a clear prompt for an AI coding agent such as Claude Code, Cursor or Codex. Start with one line saying what to build or fix. Then short sections: Context, Requirements (bullets), Constraints, and Done when. Keep every detail the user gave: names, files, numbers, errors and their priorities. Don't invent requirements, files or tools they didn't mention; if something important is missing, list it under Open questions.",
-        detail: "A clear brief for Claude Code or Cursor")
+        detail: "A brief for a coding agent")
     static let reply = Action(id: "reply", title: "Reply to it", symbol: "arrowshape.turn.up.left",
         instruction: "Write the user's reply to this message: friendly, to the point, in the same language and script as the message. Only the reply, no greeting line unless the message has one.",
         detail: "A reply in the same language")
