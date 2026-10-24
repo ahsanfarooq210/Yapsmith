@@ -134,6 +134,7 @@ final class Settings: ObservableObject {
     @Published var micID: Int { didSet { defaults.set(micID, forKey: "micID") } } // 0 = system default
     @Published var boostQuietVoice: Bool { didSet { defaults.set(boostQuietVoice, forKey: "boostQuietVoice") } }
     @Published var cleanUpVoice: Bool { didSet { defaults.set(cleanUpVoice, forKey: "cleanUpVoice") } }
+    @Published var cleanupLevel: CleanupLevel { didSet { defaults.set(cleanupLevel.rawValue, forKey: "cleanupLevel") } }
     @Published var appearance: Appearance { didSet { defaults.set(appearance.rawValue, forKey: "appearance") } } // applied by AppDelegate
 
     var hasKey: Bool { !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -155,6 +156,7 @@ final class Settings: ObservableObject {
         micID = defaults.integer(forKey: "micID")
         boostQuietVoice = defaults.bool(forKey: "boostQuietVoice")
         cleanUpVoice = defaults.bool(forKey: "cleanUpVoice")
+        cleanupLevel = CleanupLevel(rawValue: defaults.string(forKey: "cleanupLevel") ?? "") ?? .balanced
         showVersions = defaults.bool(forKey: "showVersions")
         devMode = defaults.bool(forKey: "devMode")
         showRestingBar = defaults.bool(forKey: "showRestingBar")

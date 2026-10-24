@@ -192,6 +192,15 @@ struct StylesView: View {
             }
             chooser("Tone", Tone.allCases, style.tone)
             chooser("Write in", Script.allCases, style.script)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Changes").font(.callout).foregroundStyle(UI.secondary).frame(width: 60, alignment: .leading)
+                FlowLayout(spacing: 6) {
+                    Chip(title: "As in Settings", selected: style.wrappedValue.level == nil) { style.wrappedValue.level = nil }
+                    ForEach(CleanupLevel.allCases, id: \.self) { level in
+                        Chip(title: level.rawValue, selected: style.wrappedValue.level == level) { style.wrappedValue.level = level }
+                    }
+                }
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text("Example").font(.caption).foregroundStyle(UI.tertiary)
                 Text(StyleExample.text(style.wrappedValue.tone, style.wrappedValue.script))

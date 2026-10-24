@@ -243,6 +243,18 @@ enum SelfTest {
         precondition(write.contains("reply to Ali") && !write.contains("only rewrite"), "nothing selected: write it")
         precondition(!Rewriter.systemPrompt(.custom("answer this"), length: .same, count: 1, notes: "").contains("Never answer"), "custom does what it says")
         precondition(Rewriter.systemPrompt(Action.rewrite[0], length: .same, count: 1, notes: "").contains("only rewrite"), "presets stay rewrites")
+        let light = Cleanup.instructions(app: "Notes", style: nil, words: [], fieldText: nil, level: .light)
+        precondition(!light.contains("takes back") && light.contains("Never summarize"), "light keeps every word")
+        precondition(Cleanup.instructions(app: "Notes", style: nil, words: [], fieldText: nil).contains("takes back"), "balanced fixes take-backs")
+        precondition(Cleanup.instructions(app: "Cursor", style: nil, words: [], fieldText: nil).contains("release/1.0.7"), "coding apps")
+        precondition(!Cleanup.instructions(app: "Mail", style: nil, words: [], fieldText: nil).contains("release/1.0.7"))
+        precondition(Library.isCodingApp("Terminal") && Library.isCodingApp("Code") && !Library.isCodingApp("WhatsApp"))
+        precondition(Cleanup.quickClean("git checkout release forward slash 1 point 0 point 7", coding: true) == "git checkout release/1.0.7")
+        precondition(Cleanup.quickClean("open readme dot md and my underscore var", coding: true) == "open readme.md and my_var")
+        precondition(Cleanup.quickClean("go to the forward slash", coding: false) == "Go to the forward slash", "only in coding apps")
+        let rambling = "so the plan for tomorrow is that we meet the client at ten and then we review the deck together before lunch"
+        precondition(Cleanup.tidy("Meeting at ten.", raw: rambling) == nil, "a summary is refused")
+        precondition(Cleanup.tidy("Meet at ten.", raw: rambling + " scratch that meet at ten") != nil, "take-backs may shorten")
         print("self-test passed")
     }
 }
