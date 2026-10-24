@@ -322,8 +322,10 @@ enum Cleanup {
         let level = style?.level ?? Settings.shared.cleanupLevel
         // With a key every dictation gets the AI pass, like Wispr Flow: fillers, stutters and take-backs hide in plain speech.
         // Without one, only the slow on-device model is left, so it runs just when the speech clearly needs it.
-        guard Settings.shared.hasKey || needsAI(raw, style: style, locale: Settings.shared.voiceLocale) else {
-            Log.add("Cleanup: no key and nothing to fix, typed as heard")
+        // Offline mode counts as no key here: the on-device model is slow, so it only runs when the speech needs it.
+        let cloud = Settings.shared.hasKey && !Settings.shared.offlineMode
+        guard cloud || needsAI(raw, style: style, locale: Settings.shared.voiceLocale) else {
+            Log.add("Cleanup: no cloud AI and nothing to fix, typed as heard")
             return quick
         }
         let prompt = instructions(app: app, style: style, words: Library.shared.words, fieldText: fieldText, hasMarkers: raw.contains("[["),
@@ -332,12 +334,14 @@ enum Cleanup {
         let speech = "<speech>\(raw)</speech>" // tags keep the model from mixing up the dictation and our rules
         // Cloud first: the on-device model is slower here and rewords more. It's the offline fallback for English.
         // A short timeout: past it, typing the plain transcript now beats waiting on a slow free model.
-        do {
-            let output = try await Rewriter.complete(system: prompt, text: speech, timeout: 10)
-            if let text = tidy(output, raw: raw) { return text }
-            Log.add("Cleanup reply dropped (empty or longer than what was said): \(output)")
-        } catch {
-            Log.add("Cleanup failed: \(error.localizedDescription)")
+        if cloud {
+            do {
+                let output = try await Rewriter.complete(system: prompt, text: speech, timeout: 10)
+                if let text = tidy(output, raw: raw) { return text }
+                Log.add("Cleanup reply dropped (empty, longer than what was said, or a summary): \(output)")
+            } catch {
+                Log.add("Cleanup failed: \(error.localizedDescription)")
+            }
         }
         let script = style?.script ?? .auto
         if Settings.shared.voiceLocale.hasPrefix("en"), script == .auto || script == .english, SystemLanguageModel.default.isAvailable,

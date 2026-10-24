@@ -54,6 +54,26 @@ final class History: ObservableObject {
         let minutes = voice.compactMap(\.seconds).reduce(0, +) / 60
         return minutes > 0 ? Int((Double(wordsSpoken) / minutes).rounded()) : nil
     }
+    /// Time dictating saved over typing the same words at 40 a minute, a typical typing speed.
+    var timeSaved: TimeInterval { Self.timeSaved(words: wordsSpoken, speaking: voice.compactMap(\.seconds).reduce(0, +)) }
+    nonisolated static func timeSaved(words: Int, speaking seconds: TimeInterval) -> TimeInterval {
+        max(0, Double(words) / 40 * 60 - seconds)
+    }
+
+    /// Days in a row with a dictation or rewrite, counting back from today (or yesterday, so it survives the morning).
+    var streak: Int { Self.streak(Set(entries.map { Calendar.current.startOfDay(for: $0.date) }), today: .now) }
+    nonisolated static func streak(_ days: Set<Date>, today: Date) -> Int {
+        let calendar = Calendar.current
+        var day = calendar.startOfDay(for: today)
+        if !days.contains(day) { day = calendar.date(byAdding: .day, value: -1, to: day)! }
+        var count = 0
+        while days.contains(day) {
+            count += 1
+            day = calendar.date(byAdding: .day, value: -1, to: day)!
+        }
+        return count
+    }
+
     var topAction: String? {
         Dictionary(grouping: entries, by: \.action).max { $0.value.count < $1.value.count }?.key
     }
