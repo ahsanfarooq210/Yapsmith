@@ -35,7 +35,9 @@ enum LiveTest {
 
         print("== Rewrites with \(settings.provider.name) · \(settings.activeModel) ==")
 
-        for action in Action.rewrite + Action.tones + Action.languages {
+        // REWORD_TEST_SKIP_ACTIONS=1 skips these 15 calls, which can use up a free per-minute limit before the later checks.
+        let skipActions = ProcessInfo.processInfo.environment["REWORD_TEST_SKIP_ACTIONS"] != nil
+        for action in skipActions ? [] : Action.rewrite + Action.tones + Action.languages {
             let input = action.id == "to-english" ? roman : english
             let start = Date()
             do {
