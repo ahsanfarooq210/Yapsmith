@@ -183,14 +183,35 @@ struct DashboardView: View {
     }
 
     private var hero: some View {
-        let streak = history.streak
-        return VStack(alignment: .leading, spacing: 4) {
-            Text(Duration.seconds(history.timeSaved).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated)))
-                .font(.system(size: 48, weight: .semibold)).foregroundStyle(UI.ink)
-            Text("saved by talking instead of typing" + (streak > 1 ? " · \(streak) days in a row" : ""))
-                .foregroundStyle(UI.secondary)
+        VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(Duration.seconds(history.timeSaved).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated)))
+                    .font(.system(size: 48, weight: .semibold)).foregroundStyle(UI.ink)
+                Text("saved by talking instead of typing").foregroundStyle(UI.secondary)
+            }
+            .accessibilityElement(children: .combine)
+            .help("Compared with typing the same words at 40 words a minute")
+            FlowLayout(spacing: 8) {
+                ForEach(Array(details.enumerated()), id: \.offset) { index, item in
+                    if index > 0 { Text("·").foregroundStyle(UI.tertiary).accessibilityHidden(true) }
+                    Text(item.text).help(item.help)
+                }
+            }
+            .font(.callout).foregroundStyle(UI.secondary)
+            .padding(.top, 8)
         }
-        .accessibilityElement(children: .combine)
+    }
+
+    /// The numbers behind the big one, in one quiet line.
+    private var details: [(text: String, help: String)] {
+        var items = [
+            ("\(history.today) today", "Dictations and rewrites today"),
+            ("\(history.thisWeek) this week", "\(history.entries.count) in total"),
+            ("\(history.wordsSpoken.formatted()) words spoken", "Across all your dictations"),
+        ]
+        if let speed = history.wordsPerMinute { items.append(("\(speed) words a minute", "How fast you talk when dictating")) }
+        if history.streak > 1 { items.append(("\(history.streak)-day streak", "Days in a row you used Reword")) }
+        return items
     }
 
     private var tryIt: some View {
