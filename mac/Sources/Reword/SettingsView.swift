@@ -63,6 +63,10 @@ struct SettingsView: View {
                     }))
                     .toggleStyle(.switch).labelsHidden()
                 }
+                FormRow(title: "Your name", detail: "Snippets type it where they say {name}") {
+                    TextField("Your name", text: $settings.userName, prompt: Text(NSFullUserName()))
+                        .textFieldStyle(.roundedBorder).labelsHidden().frame(width: 200)
+                }
                 FormRow(title: "Celebrate new awards", detail: "A medal animation when you earn a badge") {
                     Toggle("Celebrate new awards", isOn: $settings.celebrate).toggleStyle(.switch).labelsHidden()
                 }

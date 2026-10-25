@@ -99,7 +99,7 @@ final class Library: ObservableObject {
 
     /// Snippet text with its variables filled in: {date}, {time}, {day}, {clipboard} and {name}.
     nonisolated static func fill(_ text: String, now: Date = .now, clipboard: String? = NSPasteboard.general.string(forType: .string),
-                                 name: String = NSFullUserName()) -> String {
+                                 name: String) -> String {
         [("{date}", now.formatted(date: .long, time: .omitted)), ("{time}", now.formatted(date: .omitted, time: .shortened)),
          ("{day}", now.formatted(.dateTime.weekday(.wide))), ("{clipboard}", clipboard ?? ""), ("{name}", name)]
             .reduce(text) { $0.replacingOccurrences(of: $1.0, with: $1.1) }

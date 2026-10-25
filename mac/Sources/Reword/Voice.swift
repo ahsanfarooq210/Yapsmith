@@ -378,6 +378,11 @@ enum Cleanup {
         for (pattern, replacement) in rules {
             text = text.replacingOccurrences(of: pattern, with: replacement, options: .regularExpression)
         }
+        if coding { // speech often hears "one.0.7": a number word touching a version's dot is a digit
+            for (digit, word) in ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"].enumerated() {
+                text = text.replacingOccurrences(of: #"(?i)\b\#(word)(?=\.\d)|(?<=\d\.)\#(word)\b"#, with: "\(digit)", options: .regularExpression)
+            }
+        }
         return text.split(separator: "\n", omittingEmptySubsequences: false).map { line in
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             return coding ? trimmed : trimmed.prefix(1).uppercased() + trimmed.dropFirst()
@@ -412,7 +417,7 @@ enum Cleanup {
 
     /// Swaps snippet triggers for [[n]] markers so the AI can't reword them, then puts the snippet text in.
     static func withSnippets(_ raw: String, _ snippets: [Snippet], clean: (String) async -> String) async -> String {
-        let snippets = snippets.map { Snippet(id: $0.id, trigger: $0.trigger, text: Library.fill($0.text)) }
+        let snippets = snippets.map { Snippet(id: $0.id, trigger: $0.trigger, text: Library.fill($0.text, name: Settings.shared.name)) }
         let markers = snippets.enumerated().map { Snippet(trigger: $0.element.trigger, text: "[[\($0.offset + 1)]]") }
         let marked = Library.expand(raw, with: markers)
         var text = await clean(marked)

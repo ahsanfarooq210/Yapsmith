@@ -256,7 +256,7 @@ enum SelfTest {
         precondition(Library.expand("Thanks. sign off", with: snippets) == "Thanks. Best,\nSam")
         precondition(Library.expand("my calendars are full", with: snippets) == "my calendars are full", "whole words only")
         precondition(Library.fill("Hi {name}, see {clipboard}", clipboard: "cal.com/me", name: "Sam") == "Hi Sam, see cal.com/me")
-        precondition(!Library.fill("{date} {time} {day}").contains("{"), "every date variable filled")
+        precondition(!Library.fill("{date} {time} {day}", name: "").contains("{"), "every date variable filled")
         let prompt = Rewriter.systemPrompt(Action.rewrite[1], length: .shorter, count: 3, notes: "")
         precondition(prompt.contains("3 clearly different versions") && prompt.contains("shorter than the input"))
         let optionR = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.option], timestamp: 0, windowNumber: 0,
@@ -308,6 +308,8 @@ enum SelfTest {
         precondition(Library.isCodingApp("Terminal") && Library.isCodingApp("Code") && !Library.isCodingApp("WhatsApp"))
         precondition(Cleanup.quickClean("git checkout release forward slash 1 point 0 point 7", coding: true) == "git checkout release/1.0.7")
         precondition(Cleanup.quickClean("open readme dot md and my underscore var", coding: true) == "open readme.md and my_var")
+        precondition(Cleanup.quickClean("check out release forward slash one.0.seven", coding: true) == "check out release/1.0.7")
+        precondition(Cleanup.quickClean("one.5 apples", coding: false) == "One.5 apples", "only in coding apps")
         precondition(Cleanup.quickClean("go to the forward slash", coding: false) == "Go to the forward slash", "only in coding apps")
         let rambling = "so the plan for tomorrow is that we meet the client at ten and then we review the deck together before lunch"
         precondition(Cleanup.tidy("Meeting at ten.", raw: rambling) == nil, "a summary is refused")
@@ -430,7 +432,8 @@ if CommandLine.arguments.contains("--pill-test") {
             show()
             let frame = HUD.shownFrame ?? .zero
             print("\(name): \(Int(frame.width))×\(Int(frame.height)) at \(Int(frame.minX)),\(Int(frame.minY))")
-            precondition(frame.width > 40 && frame.height > 15, "pill is invisible")
+            // With "Show the resting bar" off, rest is hidden on purpose.
+            precondition(frame.width > 40 && frame.height > 15 || name == "rest" && !Settings.shared.showRestingBar, "pill is invisible")
             RunLoop.main.run(until: Date() + 1.5) // long enough to look at it
         }
         HUD.hide()
