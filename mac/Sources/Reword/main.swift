@@ -430,7 +430,8 @@ if CommandLine.arguments.contains("--pill-test") {
             show()
             let frame = HUD.shownFrame ?? .zero
             print("\(name): \(Int(frame.width))×\(Int(frame.height)) at \(Int(frame.minX)),\(Int(frame.minY))")
-            precondition(frame.width > 40 && frame.height > 15, "pill is invisible")
+            // With "Show the resting bar" off, rest is hidden on purpose.
+            precondition(frame.width > 40 && frame.height > 15 || name == "rest" && !Settings.shared.showRestingBar, "pill is invisible")
             RunLoop.main.run(until: Date() + 1.5) // long enough to look at it
         }
         HUD.hide()
