@@ -1,13 +1,8 @@
-Reword 0.5.0 makes it a habit: rewards like Apple Fitness, your own dictation key, and a place for notes.
+Reword 0.5.1 fixes a few things found while testing 0.5.0.
 
-## What's new
-- **Rewards:** your streak on Home, badges for words said and time saved, and weekly, monthly and quarterly awards. Earning one plays a medal animation (you can turn it off in Settings).
-- **Choose your dictation key:** fn, right ⌥ or right ⌘, and hold to talk or tap to start and stop. Settings › Shortcuts. Every other shortcut can be changed there too.
-- **Notes:** when no text box is selected, what you say is saved on the new Notes page, so nothing is lost.
-- **Translate (⌥8):** select text and press ⌥8 to translate between English and Urdu.
-- **Snippets fill themselves in:** use {date}, {time}, {day}, {clipboard} or {name} in a snippet.
-- **Time saved in the pill:** after each dictation, see how much typing you just skipped.
-- **A tip a day** on Home, and an optional **weekly recap** notification on Mondays (Settings › General).
+## What's fixed
+- **Your name in snippets:** set it in Settings › General › Your name. Snippets type it wherever they say {name}. Before, they used the Mac's account name, which is often just "Macbook Pro".
+- **Versions in coding apps:** "release forward slash one point zero point seven" now types release/1.0.7 even without an AI key.
 
 ## Install
 Paste this in Terminal:
