@@ -27,6 +27,11 @@ enum UI {
     static let warnBackground = Color(0xFDF1E3, 0x33261A)
     static let dangerText = Color(0xA1281A, 0xFF8A7A)
     static let dangerBorder = Color(0xE8C9C4, 0x5A2A25)
+    // Medal colours on Rewards, one per kind, Apple Fitness–style.
+    static let medalWords = Color(0xD99A00, 0xF2B824)
+    static let medalTime = Color(0x23966A, 0x34C38A)
+    static let medalStreak = Color(0xE5591F, 0xFF7A45)
+    static let medalAward = Color(0x4F54E8, 0x7B7FF7)
 }
 
 extension Color {

@@ -167,6 +167,8 @@ final class Settings: ObservableObject {
         return cycle[((cycle.firstIndex(of: script) ?? 0) + 1) % cycle.count]
     }
     /// A Monday notification with last week's numbers. Off until the user turns it on.
+    /// The medal animation when an award is earned.
+    @Published var celebrate: Bool { didSet { defaults.set(celebrate, forKey: "celebrate") } }
     @Published var weeklyRecap: Bool { didSet { defaults.set(weeklyRecap, forKey: "weeklyRecap") } }
     @Published var dictationKey: DictationKey { didSet { defaults.set(dictationKey.rawValue, forKey: "dictationKey") } }
     /// Tap to start and tap again to stop, instead of holding the key while talking.
@@ -209,6 +211,7 @@ final class Settings: ObservableObject {
         dictationKey = DictationKey(rawValue: defaults.string(forKey: "dictationKey") ?? "") ?? .fn
         tapToTalk = defaults.bool(forKey: "tapToTalk")
         weeklyRecap = defaults.bool(forKey: "weeklyRecap")
+        celebrate = defaults.object(forKey: "celebrate") as? Bool ?? true
     }
 }
 

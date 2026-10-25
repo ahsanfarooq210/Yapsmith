@@ -150,7 +150,7 @@ enum HUD {
     }
 
     /// A borderless, see-through panel over other apps (and the menu bar) on every Space.
-    private static func floatingPanel() -> NSPanel {
+    static func floatingPanel() -> NSPanel {
         let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.level = .statusBar
         panel.backgroundColor = .clear
