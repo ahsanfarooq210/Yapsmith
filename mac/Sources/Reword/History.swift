@@ -37,9 +37,12 @@ final class History: ObservableObject {
     }
 
     func add(action: String, app: String, original: String, result: String, kind: String? = nil, seconds: Double? = nil) {
+        // Loaded first: its first run counts what History has, which mustn't include this entry yet. Tests use their own History.
+        let rewards = self === History.shared ? Rewards.shared : nil
         entries.insert(HistoryEntry(date: .now, action: action, app: app, original: original, result: result, kind: kind, seconds: seconds), at: 0)
         entries = Array(entries.prefix(500))
         save()
+        rewards?.record(entries[0])
     }
 
     func clear() { entries = []; save() }
@@ -58,6 +61,31 @@ final class History: ObservableObject {
     var timeSaved: TimeInterval { Self.timeSaved(words: wordsSpoken, speaking: voice.compactMap(\.seconds).reduce(0, +)) }
     nonisolated static func timeSaved(words: Int, speaking seconds: TimeInterval) -> TimeInterval {
         max(0, Double(words) / 40 * 60 - seconds)
+    }
+
+    /// "12s", "4 min", "1 hr, 5 min": a duration short enough for the pill and notifications.
+    nonisolated static func short(_ seconds: TimeInterval) -> String {
+        seconds < 60 ? "\(Int(seconds))s" : Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
+    }
+
+    /// One line about a week: "2 hr, 10 min saved · 4,300 words · mostly in Slack". nil for a week without use.
+    nonisolated static func recap(_ entries: [HistoryEntry]) -> String? {
+        guard !entries.isEmpty else { return nil }
+        let voice = entries.filter(\.isVoice)
+        let words = voice.reduce(0) { $0 + $1.original.split(whereSeparator: \.isWhitespace).count }
+        let saved = timeSaved(words: words, speaking: voice.compactMap(\.seconds).reduce(0, +))
+        let top = Dictionary(grouping: entries, by: \.app).max { $0.value.count < $1.value.count }?.key
+        var parts = words > 0 ? ["\(short(saved)) saved", "\(words.formatted()) words"] : ["\(entries.count) rewrites"]
+        if let top, top != "Unknown app" { parts.append("mostly in \(top)") }
+        return parts.joined(separator: " · ")
+    }
+
+    /// Last week's line, Monday to Sunday (or the locale's week).
+    var lastWeekRecap: String? {
+        let calendar = Calendar.current
+        guard let lastWeek = calendar.date(byAdding: .weekOfYear, value: -1, to: .now),
+              let week = calendar.dateInterval(of: .weekOfYear, for: lastWeek) else { return nil }
+        return Self.recap(entries.filter { week.contains($0.date) })
     }
 
     /// Days in a row with a dictation or rewrite, counting back from today (or yesterday, so it survives the morning).
