@@ -236,6 +236,7 @@ final class Dictation {
             guard FocusedField.canType else {
                 Log.add("No text box focused: offered to copy")
                 History.shared.add(action: "Dictation", app: app, original: raw, result: text, kind: "voice", seconds: seconds)
+                Library.shared.notes.insert(Note(text: text, app: app), at: 0)
                 return HUD.offer(text)
             }
             let before = FocusedField.current()?.text ?? ""

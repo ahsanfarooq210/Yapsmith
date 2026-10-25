@@ -342,6 +342,7 @@ enum Snapshot {
              NSSize(width: 980, height: 760))
         } + [
             ("6-dictionary", { Navigation.shared.tab = .dictionary }, home, NSSize(width: 980, height: 660)),
+            ("9-notes", { Navigation.shared.tab = .notes }, home, NSSize(width: 980, height: 660)),
             ("7-snippets", { Navigation.shared.tab = .snippets }, home, NSSize(width: 980, height: 660)),
             ("8-styles", { Navigation.shared.tab = .styles }, home, NSSize(width: 980, height: 660)),
             ("4-palette", {}, paletteView, NSSize(width: 600, height: 620)),

@@ -2,6 +2,14 @@ import AppKit
 import ApplicationServices
 import ServiceManagement
 
+/// A dictation with no text box to type into, kept so it isn't lost.
+struct Note: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var date = Date.now
+    var text: String
+    var app: String
+}
+
 struct Snippet: Codable, Identifiable, Hashable {
     var id = UUID()
     var trigger: String
@@ -55,10 +63,12 @@ final class Library: ObservableObject {
     @Published var words: [String] { didSet { save(words, "words") } }
     @Published var snippets: [Snippet] { didSet { save(snippets, "snippets") } }
     @Published var styles: [AppStyle] { didSet { save(styles, "styles") } }
+    @Published var notes: [Note] { didSet { save(notes, "notes") } }
 
     private init() {
         words = Self.load("words") ?? []
         snippets = Self.load("snippets") ?? []
+        notes = Self.load("notes") ?? []
         styles = Self.load("styles") ?? [
             AppStyle(app: "Slack", tone: .casual, script: .auto),
             AppStyle(app: "WhatsApp", tone: .casual, script: .romanUrdu),

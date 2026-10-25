@@ -300,7 +300,7 @@ private struct CopyCard: View {
             Text(text).font(.system(size: 13)).foregroundStyle(UI.ink).lineLimit(6)
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack {
-                Text("No text box was selected").font(.system(size: 11)).foregroundStyle(UI.secondary)
+                Text("Saved to Notes · no text box was selected").font(.system(size: 11)).foregroundStyle(UI.secondary)
                 Spacer()
                 Label("Copy", systemImage: "doc.on.doc").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 12).padding(.vertical, 5).background(Capsule().fill(UI.accent))

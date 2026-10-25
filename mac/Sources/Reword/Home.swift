@@ -2,13 +2,14 @@ import AppKit
 import SwiftUI
 
 enum HomeTab: String, CaseIterable, Identifiable {
-    case start = "Get started", home = "Home", history = "History", dictionary = "Dictionary", snippets = "Snippets", styles = "App styles", settings = "Settings"
+    case start = "Get started", home = "Home", history = "History", notes = "Notes", dictionary = "Dictionary", snippets = "Snippets", styles = "App styles", settings = "Settings"
     var id: Self { self }
     var symbol: String {
         switch self {
         case .start: "checklist"
         case .home: "house"
         case .history: "clock"
+        case .notes: "note.text"
         case .dictionary: "character.book.closed"
         case .snippets: "text.badge.plus"
         case .styles: "square.grid.2x2"
@@ -56,6 +57,7 @@ struct HomeView: View {
         switch nav.tab ?? .home {
         case .start, .home: DashboardView(nav: nav, history: history, settings: settings)
         case .history: HistoryView(history: history)
+        case .notes: NotesView(library: library)
         case .dictionary: DictionaryView(library: library)
         case .snippets: SnippetsView(library: library)
         case .styles: StylesView(library: library, history: history)
@@ -79,6 +81,7 @@ struct HomeView: View {
             VStack(spacing: 2) {
                 navRow(.home)
                 navRow(.history)
+                navRow(.notes, count: library.notes.count)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text("Library").font(.caption.weight(.medium)).foregroundStyle(UI.tertiary).padding(.horizontal, 10).padding(.bottom, 4)
