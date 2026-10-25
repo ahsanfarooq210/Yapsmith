@@ -116,6 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         case "rephrase": await Palette.shared.quick(Action.rewrite[0])
         case "shorten": await Palette.shared.quick(Action.rewrite[1])
         case "prompt": await Palette.shared.quick(Action.promptEngineer)
+        case "translate": await Palette.shared.quick(Action.translate)
         case "writeIn":
             Settings.shared.writeIn = Settings.nextWriteIn(after: Settings.shared.writeIn)
             HUD.show("Writing in \(Settings.writeInTitle(Settings.shared.writeIn).lowercased())", .done)
@@ -236,6 +237,9 @@ enum SelfTest {
         let sample = [HistoryEntry(date: .now, action: "Dictation", app: "Slack", original: Array(repeating: "word", count: 400).joined(separator: " "),
                                    result: "", kind: "voice", seconds: 120)]
         precondition(History.recap(sample) == "8 min saved · 400 words · mostly in Slack", History.recap(sample) ?? "nil")
+        precondition(Rewards.target(previous: 0) == 2_000 && Rewards.target(previous: 4_600) == 5_500, "10% more, in 500s")
+        let midnight = Calendar.current.startOfDay(for: .now), ago = { Calendar.current.date(byAdding: .day, value: -$0, to: midnight)! }
+        precondition(Rewards.longest([ago(0), ago(1), ago(5), ago(6), ago(7)]) == 3 && Rewards.longest([]) == 0)
         precondition(History.recap([]) == nil && History.short(12.4) == "12s")
         let rightOption = NSEvent.ModifierFlags(rawValue: NSEvent.ModifierFlags.option.rawValue | 0x40)
         let leftOption = NSEvent.ModifierFlags(rawValue: NSEvent.ModifierFlags.option.rawValue | 0x20)
@@ -251,6 +255,8 @@ enum SelfTest {
         precondition(Library.expand("Book here: My Calendar.", with: snippets) == "Book here: cal.com/me", "case-insensitive, eats trailing period")
         precondition(Library.expand("Thanks. sign off", with: snippets) == "Thanks. Best,\nSam")
         precondition(Library.expand("my calendars are full", with: snippets) == "my calendars are full", "whole words only")
+        precondition(Library.fill("Hi {name}, see {clipboard}", clipboard: "cal.com/me", name: "Sam") == "Hi Sam, see cal.com/me")
+        precondition(!Library.fill("{date} {time} {day}").contains("{"), "every date variable filled")
         let prompt = Rewriter.systemPrompt(Action.rewrite[1], length: .shorter, count: 3, notes: "")
         precondition(prompt.contains("3 clearly different versions") && prompt.contains("shorter than the input"))
         let optionR = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.option], timestamp: 0, windowNumber: 0,
@@ -343,6 +349,11 @@ enum Snapshot {
         } + [
             ("6-dictionary", { Navigation.shared.tab = .dictionary }, home, NSSize(width: 980, height: 660)),
             ("9-notes", { Navigation.shared.tab = .notes }, home, NSSize(width: 980, height: 660)),
+            ("10-rewards", { Navigation.shared.tab = .rewards }, home, NSSize(width: 980, height: 980)),
+            ("11-celebration", {}, {
+                AnyView(CelebrationView(item: .init(heading: "Your first milestone!", title: "1,000 words", detail: "Say 1,000 words",
+                                                    symbol: "text.bubble.fill", tint: UI.medalWords), more: 1) {})
+            }, NSSize(width: 360, height: 380)),
             ("7-snippets", { Navigation.shared.tab = .snippets }, home, NSSize(width: 980, height: 660)),
             ("8-styles", { Navigation.shared.tab = .styles }, home, NSSize(width: 980, height: 660)),
             ("4-palette", {}, paletteView, NSSize(width: 600, height: 620)),

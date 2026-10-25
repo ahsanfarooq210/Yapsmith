@@ -18,6 +18,7 @@ enum Hotkeys {
         ("prompt", "Turn selection into a prompt", Shortcut(keyCode: kVK_ANSI_6, modifiers: optionKey, label: "⌥6")),
         ("pasteLast", "Paste last dictation", Shortcut(keyCode: kVK_ANSI_1, modifiers: optionKey, label: "⌥1")),
         ("writeIn", "Switch “Write in”", Shortcut(keyCode: kVK_ANSI_7, modifiers: optionKey, label: "⌥7")),
+        ("translate", "Translate selection", Shortcut(keyCode: kVK_ANSI_8, modifiers: optionKey, label: "⌥8")),
     ]
     static var run: (String) -> Void = { _ in }
     private static var handlers: [UInt32: () -> Void] = [:]

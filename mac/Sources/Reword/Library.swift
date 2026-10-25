@@ -97,6 +97,14 @@ final class Library: ObservableObject {
         (name ?? "Unknown app").trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{200E}\u{200F}\u{202A}\u{202C}")))
     }
 
+    /// Snippet text with its variables filled in: {date}, {time}, {day}, {clipboard} and {name}.
+    nonisolated static func fill(_ text: String, now: Date = .now, clipboard: String? = NSPasteboard.general.string(forType: .string),
+                                 name: String = NSFullUserName()) -> String {
+        [("{date}", now.formatted(date: .long, time: .omitted)), ("{time}", now.formatted(date: .omitted, time: .shortened)),
+         ("{day}", now.formatted(.dateTime.weekday(.wide))), ("{clipboard}", clipboard ?? ""), ("{name}", name)]
+            .reduce(text) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
+    }
+
     /// Replaces each trigger phrase (whole words, any case) with its snippet text.
     nonisolated static func expand(_ text: String, with snippets: [Snippet]) -> String {
         snippets.reduce(text) { result, snippet in

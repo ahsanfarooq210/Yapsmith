@@ -113,7 +113,7 @@ struct SnippetsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                PageHeader(title: "Snippets", subtitle: "Say a short phrase while dictating and Reword types the full text.")
+                PageHeader(title: "Snippets", subtitle: "Say a short phrase while dictating and Reword types the full text. Use {date}, {time}, {day}, {clipboard} or {name} in it.")
 
                 HStack(alignment: .bottom, spacing: 12) {
                     VStack(alignment: .leading, spacing: 6) {
