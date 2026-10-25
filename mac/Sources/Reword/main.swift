@@ -308,6 +308,8 @@ enum SelfTest {
         precondition(Library.isCodingApp("Terminal") && Library.isCodingApp("Code") && !Library.isCodingApp("WhatsApp"))
         precondition(Cleanup.quickClean("git checkout release forward slash 1 point 0 point 7", coding: true) == "git checkout release/1.0.7")
         precondition(Cleanup.quickClean("open readme dot md and my underscore var", coding: true) == "open readme.md and my_var")
+        precondition(Cleanup.quickClean("check out release forward slash one.0.seven", coding: true) == "check out release/1.0.7")
+        precondition(Cleanup.quickClean("one.5 apples", coding: false) == "One.5 apples", "only in coding apps")
         precondition(Cleanup.quickClean("go to the forward slash", coding: false) == "Go to the forward slash", "only in coding apps")
         let rambling = "so the plan for tomorrow is that we meet the client at ten and then we review the deck together before lunch"
         precondition(Cleanup.tidy("Meeting at ten.", raw: rambling) == nil, "a summary is refused")

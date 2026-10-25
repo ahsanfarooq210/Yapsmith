@@ -378,6 +378,11 @@ enum Cleanup {
         for (pattern, replacement) in rules {
             text = text.replacingOccurrences(of: pattern, with: replacement, options: .regularExpression)
         }
+        if coding { // speech often hears "one.0.7": a number word touching a version's dot is a digit
+            for (digit, word) in ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"].enumerated() {
+                text = text.replacingOccurrences(of: #"(?i)\b\#(word)(?=\.\d)|(?<=\d\.)\#(word)\b"#, with: "\(digit)", options: .regularExpression)
+            }
+        }
         return text.split(separator: "\n", omittingEmptySubsequences: false).map { line in
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             return coding ? trimmed : trimmed.prefix(1).uppercased() + trimmed.dropFirst()
