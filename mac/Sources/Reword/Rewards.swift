@@ -87,26 +87,27 @@ final class Rewards: ObservableObject {
             return
         }
         // First run: count what History still has, without celebrating it all at once.
-        state = State()
-        for entry in History.shared.entries.reversed() { add(entry) }
+        var seeded = State()
+        for entry in History.shared.entries.reversed() { Self.add(entry, to: &seeded) }
+        state = seeded
         _ = check(at: .now)
     }
 
     /// Called for each new dictation or rewrite.
     func record(_ entry: HistoryEntry) {
-        add(entry)
+        Self.add(entry, to: &state) // one write: every change to `state` saves it
         let new = check(at: entry.date)
         if Settings.shared.celebrate, let first = new.first { Celebration.show(first, more: new.count - 1) }
     }
 
-    private func add(_ entry: HistoryEntry) {
+    private static func add(_ entry: HistoryEntry, to state: inout State) {
         let words = entry.isVoice ? entry.original.split(whereSeparator: \.isWhitespace).count : 0
         state.words += words
         state.saved += entry.isVoice ? History.timeSaved(words: words, speaking: entry.seconds ?? 0) : 0
         state.uses += 1
         state.days.insert(Calendar.current.startOfDay(for: entry.date))
-        state.weekWords[Self.key(.weekOfYear, entry.date), default: 0] += words
-        state.monthWords[Self.key(.month, entry.date), default: 0] += words
+        state.weekWords[key(.weekOfYear, entry.date), default: 0] += words
+        state.monthWords[key(.month, entry.date), default: 0] += words
     }
 
     // MARK: Progress
@@ -164,20 +165,22 @@ final class Rewards: ObservableObject {
     /// Marks what's newly earned and returns it, biggest news first.
     private func check(at date: Date) -> [Celebration.Item] {
         var new: [Celebration.Item] = []
-        let firstEver = state.earned.isEmpty
-        for badge in Self.badges where state.earned[badge.id] == nil && value(badge) >= badge.goal {
-            state.earned[badge.id] = date
+        var earned = state.earned // assigned once at the end, so one save
+        let firstEver = earned.isEmpty
+        for badge in Self.badges where earned[badge.id] == nil && value(badge) >= badge.goal {
+            earned[badge.id] = date
             new.append(.init(heading: firstEver && new.isEmpty ? "Your first milestone!" : badge.kind == .streak ? "Streak award!" : "New milestone!",
                              title: badge.title, detail: badge.detail, symbol: badge.symbol, tint: badge.tint))
         }
         for award in Award.allCases {
             let period = Self.key(award == .quarter ? .quarter : award == .monthChallenge ? .month : .weekOfYear, date)
             let id = "\(award.rawValue):\(period)"
-            guard state.earned[id] == nil, progress(award).0 >= 1 else { continue }
-            state.earned[id] = date
+            guard earned[id] == nil, progress(award).0 >= 1 else { continue }
+            earned[id] = date
             new.append(.init(heading: "\(award.period) award!", title: award.title, detail: progress(award).1,
                              symbol: award.symbol, tint: UI.medalAward))
         }
+        if !new.isEmpty { state.earned = earned }
         return new
     }
 
