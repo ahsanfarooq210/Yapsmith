@@ -69,6 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
         UNUserNotificationCenter.current().delegate = self
         Task { await watchForUpdates() }
+        Task { await sendWeeklyRecaps() }
 
         // First launch, or something still missing: the guide walks through each step.
         showHome(TextBridge.isTrusted(prompt: false) && Settings.shared.hasKey ? .home : .start)
@@ -115,6 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         case "rephrase": await Palette.shared.quick(Action.rewrite[0])
         case "shorten": await Palette.shared.quick(Action.rewrite[1])
         case "prompt": await Palette.shared.quick(Action.promptEngineer)
+        case "translate": await Palette.shared.quick(Action.translate)
         case "writeIn":
             Settings.shared.writeIn = Settings.nextWriteIn(after: Settings.shared.writeIn)
             HUD.show("Writing in \(Settings.writeInTitle(Settings.shared.writeIn).lowercased())", .done)
@@ -138,10 +140,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
     }
 
+    /// Once a week, from Monday morning: last week's numbers as a notification. Checked hourly, since the app runs for days.
+    private func sendWeeklyRecaps() async {
+        while true {
+            let calendar = Calendar.current
+            let week = calendar.dateInterval(of: .weekOfYear, for: .now)?.start.timeIntervalSince1970 ?? 0
+            let morning = calendar.component(.hour, from: .now) >= 9 || !calendar.isDate(.now, inSameDayAs: Date(timeIntervalSince1970: week))
+            if Settings.shared.weeklyRecap, morning, UserDefaults.standard.double(forKey: "recapWeek") != week {
+                UserDefaults.standard.set(week, forKey: "recapWeek")
+                if let line = History.shared.lastWeekRecap { await Updates.post("recap", "Your week with Reword", line) }
+            }
+            try? await Task.sleep(for: .seconds(3600))
+        }
+    }
+
     @objc private func updateNow() { Task { await Updates.installLatest() } }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        await Updates.installLatest()
+        if response.notification.request.identifier == "update" { return await Updates.installLatest() }
+        await MainActor.run { showHome(.home) }
     }
 
     // Shown, and kept in Notification Center, even while the Reword window is in front.
@@ -217,6 +234,17 @@ enum KeyGate {
 
 enum SelfTest {
     static func run() {
+        let sample = [HistoryEntry(date: .now, action: "Dictation", app: "Slack", original: Array(repeating: "word", count: 400).joined(separator: " "),
+                                   result: "", kind: "voice", seconds: 120)]
+        precondition(History.recap(sample) == "8 min saved · 400 words · mostly in Slack", History.recap(sample) ?? "nil")
+        precondition(Rewards.target(previous: 0) == 2_000 && Rewards.target(previous: 4_600) == 5_500, "10% more, in 500s")
+        let midnight = Calendar.current.startOfDay(for: .now), ago = { Calendar.current.date(byAdding: .day, value: -$0, to: midnight)! }
+        precondition(Rewards.longest([ago(0), ago(1), ago(5), ago(6), ago(7)]) == 3 && Rewards.longest([]) == 0)
+        precondition(History.recap([]) == nil && History.short(12.4) == "12s")
+        let rightOption = NSEvent.ModifierFlags(rawValue: NSEvent.ModifierFlags.option.rawValue | 0x40)
+        let leftOption = NSEvent.ModifierFlags(rawValue: NSEvent.ModifierFlags.option.rawValue | 0x20)
+        precondition(DictationKey.rightOption.isDown(rightOption) && !DictationKey.rightOption.isDown(leftOption), "left ⌥ isn't the dictation key")
+        precondition(DictationKey.fn.isDown(.function) && !DictationKey.rightCommand.isDown(.command))
         precondition(Rewriter.parseVersions(#"{"versions":["A","B","C"]}"#) == ["A", "B", "C"])
         precondition(Rewriter.parseVersions("Sure! ```json\n{\"versions\": [\" One \", \"\"]}\n```") == ["One"], "trims, drops empties, ignores prose")
         precondition(Rewriter.parseVersions("Just plain text") == ["Just plain text"], "falls back to the raw reply")
@@ -227,6 +255,8 @@ enum SelfTest {
         precondition(Library.expand("Book here: My Calendar.", with: snippets) == "Book here: cal.com/me", "case-insensitive, eats trailing period")
         precondition(Library.expand("Thanks. sign off", with: snippets) == "Thanks. Best,\nSam")
         precondition(Library.expand("my calendars are full", with: snippets) == "my calendars are full", "whole words only")
+        precondition(Library.fill("Hi {name}, see {clipboard}", clipboard: "cal.com/me", name: "Sam") == "Hi Sam, see cal.com/me")
+        precondition(!Library.fill("{date} {time} {day}").contains("{"), "every date variable filled")
         let prompt = Rewriter.systemPrompt(Action.rewrite[1], length: .shorter, count: 3, notes: "")
         precondition(prompt.contains("3 clearly different versions") && prompt.contains("shorter than the input"))
         let optionR = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.option], timestamp: 0, windowNumber: 0,
@@ -318,6 +348,12 @@ enum Snapshot {
              NSSize(width: 980, height: 760))
         } + [
             ("6-dictionary", { Navigation.shared.tab = .dictionary }, home, NSSize(width: 980, height: 660)),
+            ("9-notes", { Navigation.shared.tab = .notes }, home, NSSize(width: 980, height: 660)),
+            ("10-rewards", { Navigation.shared.tab = .rewards }, home, NSSize(width: 980, height: 980)),
+            ("11-celebration", {}, {
+                AnyView(CelebrationView(item: .init(heading: "Your first milestone!", title: "1,000 words", detail: "Say 1,000 words",
+                                                    symbol: "text.bubble.fill", tint: UI.medalWords), more: 1) {})
+            }, NSSize(width: 360, height: 380)),
             ("7-snippets", { Navigation.shared.tab = .snippets }, home, NSSize(width: 980, height: 660)),
             ("8-styles", { Navigation.shared.tab = .styles }, home, NSSize(width: 980, height: 660)),
             ("4-palette", {}, paletteView, NSSize(width: 600, height: 620)),

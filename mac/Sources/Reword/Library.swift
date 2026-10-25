@@ -2,6 +2,14 @@ import AppKit
 import ApplicationServices
 import ServiceManagement
 
+/// A dictation with no text box to type into, kept so it isn't lost.
+struct Note: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var date = Date.now
+    var text: String
+    var app: String
+}
+
 struct Snippet: Codable, Identifiable, Hashable {
     var id = UUID()
     var trigger: String
@@ -55,10 +63,12 @@ final class Library: ObservableObject {
     @Published var words: [String] { didSet { save(words, "words") } }
     @Published var snippets: [Snippet] { didSet { save(snippets, "snippets") } }
     @Published var styles: [AppStyle] { didSet { save(styles, "styles") } }
+    @Published var notes: [Note] { didSet { save(notes, "notes") } }
 
     private init() {
         words = Self.load("words") ?? []
         snippets = Self.load("snippets") ?? []
+        notes = Self.load("notes") ?? []
         styles = Self.load("styles") ?? [
             AppStyle(app: "Slack", tone: .casual, script: .auto),
             AppStyle(app: "WhatsApp", tone: .casual, script: .romanUrdu),
@@ -85,6 +95,14 @@ final class Library: ObservableObject {
     /// macOS puts invisible direction marks in some app names (WhatsApp is "\u{200E}WhatsApp"), which break matching.
     nonisolated static func appName(_ name: String?) -> String {
         (name ?? "Unknown app").trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{200E}\u{200F}\u{202A}\u{202C}")))
+    }
+
+    /// Snippet text with its variables filled in: {date}, {time}, {day}, {clipboard} and {name}.
+    nonisolated static func fill(_ text: String, now: Date = .now, clipboard: String? = NSPasteboard.general.string(forType: .string),
+                                 name: String = NSFullUserName()) -> String {
+        [("{date}", now.formatted(date: .long, time: .omitted)), ("{time}", now.formatted(date: .omitted, time: .shortened)),
+         ("{day}", now.formatted(.dateTime.weekday(.wide))), ("{clipboard}", clipboard ?? ""), ("{name}", name)]
+            .reduce(text) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
     }
 
     /// Replaces each trigger phrase (whole words, any case) with its snippet text.
