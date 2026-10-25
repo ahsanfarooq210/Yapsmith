@@ -116,6 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         case "rephrase": await Palette.shared.quick(Action.rewrite[0])
         case "shorten": await Palette.shared.quick(Action.rewrite[1])
         case "prompt": await Palette.shared.quick(Action.promptEngineer)
+        case "translate": await Palette.shared.quick(Action.translate)
         case "writeIn":
             Settings.shared.writeIn = Settings.nextWriteIn(after: Settings.shared.writeIn)
             HUD.show("Writing in \(Settings.writeInTitle(Settings.shared.writeIn).lowercased())", .done)
@@ -251,6 +252,8 @@ enum SelfTest {
         precondition(Library.expand("Book here: My Calendar.", with: snippets) == "Book here: cal.com/me", "case-insensitive, eats trailing period")
         precondition(Library.expand("Thanks. sign off", with: snippets) == "Thanks. Best,\nSam")
         precondition(Library.expand("my calendars are full", with: snippets) == "my calendars are full", "whole words only")
+        precondition(Library.fill("Hi {name}, see {clipboard}", clipboard: "cal.com/me", name: "Sam") == "Hi Sam, see cal.com/me")
+        precondition(!Library.fill("{date} {time} {day}").contains("{"), "every date variable filled")
         let prompt = Rewriter.systemPrompt(Action.rewrite[1], length: .shorter, count: 3, notes: "")
         precondition(prompt.contains("3 clearly different versions") && prompt.contains("shorter than the input"))
         let optionR = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.option], timestamp: 0, windowNumber: 0,

@@ -33,6 +33,12 @@ struct Action: Identifiable, Hashable {
         instruction: "Write the user's reply to this message: friendly, to the point, in the same language and script as the message. Only the reply, no greeting line unless the message has one.",
         detail: "A reply in the same language")
     static let extras = [promptEngineer, reply]
+    /// ⌥8: one key both ways. English goes to the script "Write in" points at (Roman Urdu unless it's Urdu script).
+    @MainActor static var translate: Action {
+        let urdu = Settings.shared.writeIn == .urdu ? "Urdu script" : "Roman Urdu: Urdu in Latin letters, the way people type in chats"
+        return Action(id: "translate", title: "Translate", symbol: "character.book.closed",
+                      instruction: "Translate it. If it's in English, write it in \(urdu). If it's in Urdu, Roman Urdu or Hinglish, write it in natural, fluent English. Only the translation.")
+    }
 
     static func custom(_ text: String) -> Action {
         .init(id: "custom", title: "Custom", symbol: "sparkles", instruction: text)
