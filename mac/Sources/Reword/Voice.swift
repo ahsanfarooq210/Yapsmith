@@ -417,7 +417,7 @@ enum Cleanup {
 
     /// Swaps snippet triggers for [[n]] markers so the AI can't reword them, then puts the snippet text in.
     static func withSnippets(_ raw: String, _ snippets: [Snippet], clean: (String) async -> String) async -> String {
-        let snippets = snippets.map { Snippet(id: $0.id, trigger: $0.trigger, text: Library.fill($0.text)) }
+        let snippets = snippets.map { Snippet(id: $0.id, trigger: $0.trigger, text: Library.fill($0.text, name: Settings.shared.name)) }
         let markers = snippets.enumerated().map { Snippet(trigger: $0.element.trigger, text: "[[\($0.offset + 1)]]") }
         let marked = Library.expand(raw, with: markers)
         var text = await clean(marked)

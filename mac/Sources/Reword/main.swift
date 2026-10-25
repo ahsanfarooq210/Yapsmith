@@ -256,7 +256,7 @@ enum SelfTest {
         precondition(Library.expand("Thanks. sign off", with: snippets) == "Thanks. Best,\nSam")
         precondition(Library.expand("my calendars are full", with: snippets) == "my calendars are full", "whole words only")
         precondition(Library.fill("Hi {name}, see {clipboard}", clipboard: "cal.com/me", name: "Sam") == "Hi Sam, see cal.com/me")
-        precondition(!Library.fill("{date} {time} {day}").contains("{"), "every date variable filled")
+        precondition(!Library.fill("{date} {time} {day}", name: "").contains("{"), "every date variable filled")
         let prompt = Rewriter.systemPrompt(Action.rewrite[1], length: .shorter, count: 3, notes: "")
         precondition(prompt.contains("3 clearly different versions") && prompt.contains("shorter than the input"))
         let optionR = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.option], timestamp: 0, windowNumber: 0,
