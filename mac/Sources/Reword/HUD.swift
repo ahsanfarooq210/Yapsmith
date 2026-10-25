@@ -150,7 +150,7 @@ enum HUD {
     }
 
     /// A borderless, see-through panel over other apps (and the menu bar) on every Space.
-    private static func floatingPanel() -> NSPanel {
+    static func floatingPanel() -> NSPanel {
         let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.level = .statusBar
         panel.backgroundColor = .clear
@@ -300,7 +300,7 @@ private struct CopyCard: View {
             Text(text).font(.system(size: 13)).foregroundStyle(UI.ink).lineLimit(6)
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack {
-                Text("No text box was selected").font(.system(size: 11)).foregroundStyle(UI.secondary)
+                Text("Saved to Notes · no text box was selected").font(.system(size: 11)).foregroundStyle(UI.secondary)
                 Spacer()
                 Label("Copy", systemImage: "doc.on.doc").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 12).padding(.vertical, 5).background(Capsule().fill(UI.accent))

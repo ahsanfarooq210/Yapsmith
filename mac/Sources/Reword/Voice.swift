@@ -236,6 +236,7 @@ final class Dictation {
             guard FocusedField.canType else {
                 Log.add("No text box focused: offered to copy")
                 History.shared.add(action: "Dictation", app: app, original: raw, result: text, kind: "voice", seconds: seconds)
+                Library.shared.notes.insert(Note(text: text, app: app), at: 0)
                 return HUD.offer(text)
             }
             let before = FocusedField.current()?.text ?? ""
@@ -411,6 +412,7 @@ enum Cleanup {
 
     /// Swaps snippet triggers for [[n]] markers so the AI can't reword them, then puts the snippet text in.
     static func withSnippets(_ raw: String, _ snippets: [Snippet], clean: (String) async -> String) async -> String {
+        let snippets = snippets.map { Snippet(id: $0.id, trigger: $0.trigger, text: Library.fill($0.text)) }
         let markers = snippets.enumerated().map { Snippet(trigger: $0.element.trigger, text: "[[\($0.offset + 1)]]") }
         let marked = Library.expand(raw, with: markers)
         var text = await clean(marked)

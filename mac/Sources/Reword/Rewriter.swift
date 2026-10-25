@@ -33,6 +33,12 @@ struct Action: Identifiable, Hashable {
         instruction: "Write the user's reply to this message: friendly, to the point, in the same language and script as the message. Only the reply, no greeting line unless the message has one.",
         detail: "A reply in the same language")
     static let extras = [promptEngineer, reply]
+    /// ⌥8: one key both ways. English goes to the script "Write in" points at (Roman Urdu unless it's Urdu script).
+    @MainActor static var translate: Action {
+        let urdu = Settings.shared.writeIn == .urdu ? "Urdu script" : "Roman Urdu: Urdu in Latin letters, the way people type in chats"
+        return Action(id: "translate", title: "Translate", symbol: "character.book.closed",
+                      instruction: "Translate it. If it's in English, write it in \(urdu). If it's in Urdu, Roman Urdu or Hinglish, write it in natural, fluent English. Only the translation.")
+    }
 
     static func custom(_ text: String) -> Action {
         .init(id: "custom", title: "Custom", symbol: "sparkles", instruction: text)
@@ -161,6 +167,8 @@ final class Settings: ObservableObject {
         return cycle[((cycle.firstIndex(of: script) ?? 0) + 1) % cycle.count]
     }
     /// A Monday notification with last week's numbers. Off until the user turns it on.
+    /// The medal animation when an award is earned.
+    @Published var celebrate: Bool { didSet { defaults.set(celebrate, forKey: "celebrate") } }
     @Published var weeklyRecap: Bool { didSet { defaults.set(weeklyRecap, forKey: "weeklyRecap") } }
     @Published var dictationKey: DictationKey { didSet { defaults.set(dictationKey.rawValue, forKey: "dictationKey") } }
     /// Tap to start and tap again to stop, instead of holding the key while talking.
@@ -203,6 +211,7 @@ final class Settings: ObservableObject {
         dictationKey = DictationKey(rawValue: defaults.string(forKey: "dictationKey") ?? "") ?? .fn
         tapToTalk = defaults.bool(forKey: "tapToTalk")
         weeklyRecap = defaults.bool(forKey: "weeklyRecap")
+        celebrate = defaults.object(forKey: "celebrate") as? Bool ?? true
     }
 }
 

@@ -2,13 +2,15 @@ import AppKit
 import SwiftUI
 
 enum HomeTab: String, CaseIterable, Identifiable {
-    case start = "Get started", home = "Home", history = "History", dictionary = "Dictionary", snippets = "Snippets", styles = "App styles", settings = "Settings"
+    case start = "Get started", home = "Home", history = "History", notes = "Notes", rewards = "Rewards", dictionary = "Dictionary", snippets = "Snippets", styles = "App styles", settings = "Settings"
     var id: Self { self }
     var symbol: String {
         switch self {
         case .start: "checklist"
         case .home: "house"
         case .history: "clock"
+        case .notes: "note.text"
+        case .rewards: "rosette"
         case .dictionary: "character.book.closed"
         case .snippets: "text.badge.plus"
         case .styles: "square.grid.2x2"
@@ -56,6 +58,8 @@ struct HomeView: View {
         switch nav.tab ?? .home {
         case .start, .home: DashboardView(nav: nav, history: history, settings: settings)
         case .history: HistoryView(history: history)
+        case .notes: NotesView(library: library)
+        case .rewards: RewardsView(rewards: .shared)
         case .dictionary: DictionaryView(library: library)
         case .snippets: SnippetsView(library: library)
         case .styles: StylesView(library: library, history: history)
@@ -79,6 +83,8 @@ struct HomeView: View {
             VStack(spacing: 2) {
                 navRow(.home)
                 navRow(.history)
+                navRow(.notes, count: library.notes.count)
+                navRow(.rewards)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text("Library").font(.caption.weight(.medium)).foregroundStyle(UI.tertiary).padding(.horizontal, 10).padding(.bottom, 4)
@@ -167,6 +173,7 @@ struct DashboardView: View {
                     .help("The language you speak")
                 }
                 hero
+                StreakCard(rewards: .shared) { nav.tab = .rewards }
                 tryIt
                 recent
             }
@@ -210,7 +217,6 @@ struct DashboardView: View {
             ("\(history.wordsSpoken.formatted()) words spoken", "Across all your dictations"),
         ]
         if let speed = history.wordsPerMinute { items.append(("\(speed) words a minute", "How fast you talk when dictating")) }
-        if history.streak > 1 { items.append(("\(history.streak)-day streak", "Days in a row you used Reword")) }
         return items
     }
 
@@ -233,6 +239,8 @@ struct DashboardView: View {
             start,
             Text("Tip: select text and press \(hotkey("prompt")) to turn it into a clear prompt for an AI tool."),
             Text("Tip: press \(hotkey("writeIn")) to switch between Roman Urdu, Urdu and English."),
+            Text("Tip: select text and press \(hotkey("translate")) to translate it between Urdu and English."),
+            Text("Tip: put {date}, {clipboard} or {name} in a snippet and Reword fills it in."),
             Text("Tip: press \(hotkey("pasteLast")) to paste your last dictation again."),
             Text("Tip: select text, hold \(key) with \(Text.key("⌃")) and say what to change, like “make it friendlier”."),
             Text("Tip: add a snippet, then say its phrase to type a whole message."),
