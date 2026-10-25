@@ -1,13 +1,13 @@
-Reword 0.4.0 gives you more control over how your words come out, and a cleaner app.
+Reword 0.5.0 makes it a habit: rewards like Apple Fitness, your own dictation key, and a place for notes.
 
 ## What's new
-- **How much to change:** a Light / Balanced / Polished slider for dictation cleanup, and a different level per app in App styles. Reword no longer turns what you say into a summary.
-- **Coding apps:** in code editors and AI chats, "release forward slash 1.0.7" comes out as `release/1.0.7`.
-- **Write in:** pick Roman Urdu, Urdu script or English for every app from the menu bar, or press ⌥7.
-- **Prompt Engineer (⌥6):** turns what you say into a clear prompt for an AI tool. The palette can also write a **Reply**.
-- **Offline mode:** rewrites and cleanup run on this Mac, no AI key needed (English works best).
-- **Pastes into more apps:** Claude, Slack and other Electron apps now get the text typed in instead of a copy card.
-- **Cleaner app:** Home shows the time you've saved and your streak, History is one line per entry, and Settings is six short pages.
+- **Rewards:** your streak on Home, badges for words said and time saved, and weekly, monthly and quarterly awards. Earning one plays a medal animation (you can turn it off in Settings).
+- **Choose your dictation key:** fn, right ⌥ or right ⌘, and hold to talk or tap to start and stop. Settings › Shortcuts. Every other shortcut can be changed there too.
+- **Notes:** when no text box is selected, what you say is saved on the new Notes page, so nothing is lost.
+- **Translate (⌥8):** select text and press ⌥8 to translate between English and Urdu.
+- **Snippets fill themselves in:** use {date}, {time}, {day}, {clipboard} or {name} in a snippet.
+- **Time saved in the pill:** after each dictation, see how much typing you just skipped.
+- **A tip a day** on Home, and an optional **weekly recap** notification on Mondays (Settings › General).
 
 ## Install
 Paste this in Terminal:
