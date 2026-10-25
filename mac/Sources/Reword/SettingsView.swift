@@ -180,14 +180,26 @@ struct SettingsView: View {
 
     private var shortcuts: some View {
         RowGroup {
+            FormRow(title: "Dictation key", detail: settings.tapToTalk ? "Tap to start, tap again to stop" : "Hold to talk, double-tap for hands-free") {
+                HStack(spacing: 8) {
+                    Picker("Dictation key", selection: $settings.dictationKey) {
+                        ForEach(DictationKey.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    .labelsHidden().fixedSize()
+                    Picker("How", selection: $settings.tapToTalk) {
+                        Text("Hold").tag(false)
+                        Text("Tap").tag(true)
+                    }
+                    .pickerStyle(.segmented).labelsHidden().fixedSize()
+                }
+            }
             ForEach(Hotkeys.actions, id: \.id) { action in
                 FormRow(title: action.title) { HotkeyRecorder(id: action.id) }
             }
             FlowLayout(spacing: 14) {
-                Text("Fixed:").foregroundStyle(UI.secondary)
-                fixed("hold fn", "dictate")
-                fixed("fn fn", "hands-free")
-                fixed("fn ⌃", "voice command")
+                Text("Also:").foregroundStyle(UI.secondary)
+                fixed("\(settings.dictationKey.label) ⌃", "voice command")
+                fixed("Esc", "cancel dictation")
                 fixed("⌘Z", "undo")
             }
             .font(.callout)

@@ -217,7 +217,7 @@ struct DashboardView: View {
     private var tryIt: some View {
         HStack(spacing: 10) {
             Image(systemName: "mic").foregroundStyle(UI.accentText).accessibilityHidden(true)
-            Text("Try it: hold \(Text.key("fn")) and talk in any app, or select text and press \(Text.key(Hotkeys.shortcut("palette").label)).")
+            Text("Try it: \(settings.tapToTalk ? "tap" : "hold") \(Text.key(settings.dictationKey.label)) and talk in any app, or select text and press \(Text.key(Hotkeys.shortcut("palette").label)).")
                 .foregroundStyle(UI.secondary)
         }
         .padding(.horizontal, 16).padding(.vertical, 12)

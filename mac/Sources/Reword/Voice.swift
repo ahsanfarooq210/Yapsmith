@@ -439,10 +439,33 @@ enum Cleanup {
     }
 }
 
-/// Watches the fn (🌐) key everywhere. Needs Accessibility, which Reword already asks for.
+/// The key that starts dictation. The right-hand modifiers are for keyboards without fn, or when fn opens emoji.
+enum DictationKey: String, CaseIterable {
+    case fn = "fn (🌐)", rightOption = "Right ⌥ Option", rightCommand = "Right ⌘ Command"
+
+    var label: String {
+        switch self {
+        case .fn: "fn"
+        case .rightOption: "right ⌥"
+        case .rightCommand: "right ⌘"
+        }
+    }
+
+    /// Down or up in this modifier event. The right-hand keys use their device bits so the left ones don't count.
+    func isDown(_ flags: NSEvent.ModifierFlags) -> Bool {
+        switch self {
+        case .fn: flags.contains(.function)
+        case .rightOption: flags.rawValue & 0x40 != 0 // NX_DEVICERALTKEYMASK
+        case .rightCommand: flags.rawValue & 0x10 != 0 // NX_DEVICERCMDKEYMASK
+        }
+    }
+}
+
+/// Watches the dictation key everywhere. Needs Accessibility, which Reword already asks for.
 @MainActor
 enum VoiceKeys {
     private static var fnDown = false
+    private static var used = false // another key went down while the dictation key was held: a shortcut, not a tap
     private static var downAt = Date.distantPast
     private static var lastTap = Date.distantPast
     private static var handsFree = false
@@ -461,6 +484,7 @@ enum VoiceKeys {
     private static func handle(_ event: NSEvent) {
         let dictation = Dictation.shared
         if event.type == .keyDown {
+            if fnDown { used = true }
             if event.keyCode == 53, dictation.isActive { // Esc
                 handsFree = false
                 dictation.cancel()
@@ -471,9 +495,10 @@ enum VoiceKeys {
             }
             return
         }
-        let fn = event.modifierFlags.contains(.function)
+        let fn = Settings.shared.dictationKey.isDown(event.modifierFlags)
         guard fn != fnDown else { return }
         fnDown = fn
+        if Settings.shared.tapToTalk { return tap(fn, command: event.modifierFlags.contains(.control)) }
         if fn {
             if handsFree {
                 handsFree = false
@@ -499,6 +524,24 @@ enum VoiceKeys {
             } else {
                 dictation.stop()
             }
+        }
+    }
+
+    /// Tap mode: a quick tap starts, the next one stops. Holding the key for a shortcut (right ⌘C) does nothing.
+    private static func tap(_ down: Bool, command: Bool) {
+        if down {
+            downAt = Date()
+            used = false
+            return
+        }
+        guard !used, Date().timeIntervalSince(downAt) < 0.4 else { return }
+        let dictation = Dictation.shared
+        if dictation.isActive {
+            handsFree = false
+            dictation.stop()
+        } else {
+            handsFree = true
+            dictation.start(command ? .command : .handsFree)
         }
     }
 }

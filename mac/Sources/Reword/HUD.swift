@@ -217,7 +217,7 @@ enum HUD {
                                 .font(.system(size: 11.5, weight: .medium, design: .monospaced)).foregroundStyle(UI.secondary)
                                 .frame(width: 34, alignment: .leading)
                         }
-                    case .handsFree: label("tap fn to finish", UI.secondary)
+                    case .handsFree: label("tap \(Settings.shared.dictationKey.label) to finish", UI.secondary)
                     case .command: label("Say what to change", UI.ink)
                     }
                 case .message(let text, let style):

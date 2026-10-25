@@ -57,7 +57,7 @@ final class Setup: ObservableObject {
         switch step {
         case .accessibility: trusted
         case .microphone: micAllowed
-        case .fnKey: fnFree || fnMarkedDone
+        case .fnKey: fnFree || fnMarkedDone || Settings.shared.dictationKey != .fn
         case .language: true // Urdu + English by default; still editable
         case .aiKey: Settings.shared.hasKey
         }

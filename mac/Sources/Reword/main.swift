@@ -217,6 +217,10 @@ enum KeyGate {
 
 enum SelfTest {
     static func run() {
+        let rightOption = NSEvent.ModifierFlags(rawValue: NSEvent.ModifierFlags.option.rawValue | 0x40)
+        let leftOption = NSEvent.ModifierFlags(rawValue: NSEvent.ModifierFlags.option.rawValue | 0x20)
+        precondition(DictationKey.rightOption.isDown(rightOption) && !DictationKey.rightOption.isDown(leftOption), "left ⌥ isn't the dictation key")
+        precondition(DictationKey.fn.isDown(.function) && !DictationKey.rightCommand.isDown(.command))
         precondition(Rewriter.parseVersions(#"{"versions":["A","B","C"]}"#) == ["A", "B", "C"])
         precondition(Rewriter.parseVersions("Sure! ```json\n{\"versions\": [\" One \", \"\"]}\n```") == ["One"], "trims, drops empties, ignores prose")
         precondition(Rewriter.parseVersions("Just plain text") == ["Just plain text"], "falls back to the raw reply")

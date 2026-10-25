@@ -160,6 +160,11 @@ final class Settings: ObservableObject {
         let cycle: [Script?] = [nil, .romanUrdu, .urdu, .english]
         return cycle[((cycle.firstIndex(of: script) ?? 0) + 1) % cycle.count]
     }
+    @Published var dictationKey: DictationKey { didSet { defaults.set(dictationKey.rawValue, forKey: "dictationKey") } }
+    /// Tap to start and tap again to stop, instead of holding the key while talking.
+    @Published var tapToTalk: Bool { didSet { defaults.set(tapToTalk, forKey: "tapToTalk") } }
+    /// "hold fn" or "tap right ⌥": how to start dictating, for hints around the app.
+    var dictationHint: String { (tapToTalk ? "tap " : "hold ") + dictationKey.label }
     @Published var appearance: Appearance { didSet { defaults.set(appearance.rawValue, forKey: "appearance") } } // applied by AppDelegate
 
     var hasKey: Bool { !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -193,6 +198,8 @@ final class Settings: ObservableObject {
         showRestingBar = defaults.bool(forKey: "showRestingBar")
         toneNotes = defaults.string(forKey: "toneNotes") ?? ""
         appearance = Appearance(rawValue: defaults.string(forKey: "appearance") ?? "") ?? .system
+        dictationKey = DictationKey(rawValue: defaults.string(forKey: "dictationKey") ?? "") ?? .fn
+        tapToTalk = defaults.bool(forKey: "tapToTalk")
     }
 }
 

@@ -21,7 +21,7 @@ struct HistoryView: View {
             }
             if history.entries.isEmpty {
                 ContentUnavailableView("Nothing yet", systemImage: "clock",
-                                       description: Text("Hold fn to dictate, or select text anywhere and press ⌥2."))
+                                       description: Text("To dictate, \(Settings.shared.dictationHint). Or select text anywhere and press \(Hotkeys.shortcut("palette").label)."))
                     .frame(maxHeight: .infinity)
             } else {
                 toolbar
