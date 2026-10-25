@@ -237,6 +237,9 @@ enum SelfTest {
         let sample = [HistoryEntry(date: .now, action: "Dictation", app: "Slack", original: Array(repeating: "word", count: 400).joined(separator: " "),
                                    result: "", kind: "voice", seconds: 120)]
         precondition(History.recap(sample) == "8 min saved · 400 words · mostly in Slack", History.recap(sample) ?? "nil")
+        precondition(Rewards.target(previous: 0) == 2_000 && Rewards.target(previous: 4_600) == 5_500, "10% more, in 500s")
+        let midnight = Calendar.current.startOfDay(for: .now), ago = { Calendar.current.date(byAdding: .day, value: -$0, to: midnight)! }
+        precondition(Rewards.longest([ago(0), ago(1), ago(5), ago(6), ago(7)]) == 3 && Rewards.longest([]) == 0)
         precondition(History.recap([]) == nil && History.short(12.4) == "12s")
         let rightOption = NSEvent.ModifierFlags(rawValue: NSEvent.ModifierFlags.option.rawValue | 0x40)
         let leftOption = NSEvent.ModifierFlags(rawValue: NSEvent.ModifierFlags.option.rawValue | 0x20)
@@ -346,6 +349,11 @@ enum Snapshot {
         } + [
             ("6-dictionary", { Navigation.shared.tab = .dictionary }, home, NSSize(width: 980, height: 660)),
             ("9-notes", { Navigation.shared.tab = .notes }, home, NSSize(width: 980, height: 660)),
+            ("10-rewards", { Navigation.shared.tab = .rewards }, home, NSSize(width: 980, height: 980)),
+            ("11-celebration", {}, {
+                AnyView(CelebrationView(item: .init(heading: "Your first milestone!", title: "1,000 words", detail: "Say 1,000 words",
+                                                    symbol: "text.bubble.fill", tint: UI.medalWords), more: 1) {})
+            }, NSSize(width: 360, height: 380)),
             ("7-snippets", { Navigation.shared.tab = .snippets }, home, NSSize(width: 980, height: 660)),
             ("8-styles", { Navigation.shared.tab = .styles }, home, NSSize(width: 980, height: 660)),
             ("4-palette", {}, paletteView, NSSize(width: 600, height: 620)),

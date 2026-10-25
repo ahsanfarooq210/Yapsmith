@@ -37,9 +37,12 @@ final class History: ObservableObject {
     }
 
     func add(action: String, app: String, original: String, result: String, kind: String? = nil, seconds: Double? = nil) {
+        // Loaded first: its first run counts what History has, which mustn't include this entry yet. Tests use their own History.
+        let rewards = self === History.shared ? Rewards.shared : nil
         entries.insert(HistoryEntry(date: .now, action: action, app: app, original: original, result: result, kind: kind, seconds: seconds), at: 0)
         entries = Array(entries.prefix(500))
         save()
+        rewards?.record(entries[0])
     }
 
     func clear() { entries = []; save() }
