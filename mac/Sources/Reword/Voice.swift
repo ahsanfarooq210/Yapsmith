@@ -242,7 +242,8 @@ final class Dictation {
             await TextBridge.paste(text)
             Log.add("Typed: \(text)")
             History.shared.add(action: "Dictation", app: app, original: raw, result: text, kind: "voice", seconds: seconds)
-            HUD.show("Done · ⌘Z to undo", .done)
+            let saved = History.timeSaved(words: raw.split(whereSeparator: \.isWhitespace).count, speaking: seconds)
+            HUD.show(saved < 1 ? "Done · ⌘Z to undo" : "+\(History.short(saved)) saved · ⌘Z to undo", .done)
             Task { await DictionaryLearning.watch(pasted: text, before: before) }
         case .command:
             if let selection, !selection.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

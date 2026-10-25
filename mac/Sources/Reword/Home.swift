@@ -217,12 +217,30 @@ struct DashboardView: View {
     private var tryIt: some View {
         HStack(spacing: 10) {
             Image(systemName: "mic").foregroundStyle(UI.accentText).accessibilityHidden(true)
-            Text("Try it: \(settings.tapToTalk ? "tap" : "hold") \(Text.key(settings.dictationKey.label)) and talk in any app, or select text and press \(Text.key(Hotkeys.shortcut("palette").label)).")
-                .foregroundStyle(UI.secondary)
+            tip.foregroundStyle(UI.secondary)
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 10).fill(UI.subtle))
+    }
+
+    /// The first-run hint until there's history, then one feature a day so people find them all.
+    private var tip: Text {
+        let key = Text.key(settings.dictationKey.label), hotkey = { Text.key(Hotkeys.shortcut($0).label) }
+        let start = Text("Try it: \(settings.tapToTalk ? "tap" : "hold") \(key) and talk in any app, or select text and press \(hotkey("palette")).")
+        guard !history.entries.isEmpty else { return start }
+        let tips = [
+            start,
+            Text("Tip: select text and press \(hotkey("prompt")) to turn it into a clear prompt for an AI tool."),
+            Text("Tip: press \(hotkey("writeIn")) to switch between Roman Urdu, Urdu and English."),
+            Text("Tip: press \(hotkey("pasteLast")) to paste your last dictation again."),
+            Text("Tip: select text, hold \(key) with \(Text.key("⌃")) and say what to change, like “make it friendlier”."),
+            Text("Tip: add a snippet, then say its phrase to type a whole message."),
+            Text("Tip: App styles set the tone and language for each app, like casual Roman Urdu in WhatsApp."),
+            settings.tapToTalk ? Text("Tip: press \(Text.key("Esc")) while dictating to cancel.")
+                : Text("Tip: double-tap \(key) to talk hands-free, then tap it again to finish."),
+        ]
+        return tips[(Calendar.current.ordinality(of: .day, in: .era, for: .now) ?? 0) % tips.count]
     }
 
     private var recent: some View {

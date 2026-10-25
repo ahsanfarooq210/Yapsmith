@@ -69,6 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
         UNUserNotificationCenter.current().delegate = self
         Task { await watchForUpdates() }
+        Task { await sendWeeklyRecaps() }
 
         // First launch, or something still missing: the guide walks through each step.
         showHome(TextBridge.isTrusted(prompt: false) && Settings.shared.hasKey ? .home : .start)
@@ -138,10 +139,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
     }
 
+    /// Once a week, from Monday morning: last week's numbers as a notification. Checked hourly, since the app runs for days.
+    private func sendWeeklyRecaps() async {
+        while true {
+            let calendar = Calendar.current
+            let week = calendar.dateInterval(of: .weekOfYear, for: .now)?.start.timeIntervalSince1970 ?? 0
+            let morning = calendar.component(.hour, from: .now) >= 9 || !calendar.isDate(.now, inSameDayAs: Date(timeIntervalSince1970: week))
+            if Settings.shared.weeklyRecap, morning, UserDefaults.standard.double(forKey: "recapWeek") != week {
+                UserDefaults.standard.set(week, forKey: "recapWeek")
+                if let line = History.shared.lastWeekRecap { await Updates.post("recap", "Your week with Reword", line) }
+            }
+            try? await Task.sleep(for: .seconds(3600))
+        }
+    }
+
     @objc private func updateNow() { Task { await Updates.installLatest() } }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        await Updates.installLatest()
+        if response.notification.request.identifier == "update" { return await Updates.installLatest() }
+        await MainActor.run { showHome(.home) }
     }
 
     // Shown, and kept in Notification Center, even while the Reword window is in front.
@@ -217,6 +233,10 @@ enum KeyGate {
 
 enum SelfTest {
     static func run() {
+        let sample = [HistoryEntry(date: .now, action: "Dictation", app: "Slack", original: Array(repeating: "word", count: 400).joined(separator: " "),
+                                   result: "", kind: "voice", seconds: 120)]
+        precondition(History.recap(sample) == "8 min saved · 400 words · mostly in Slack", History.recap(sample) ?? "nil")
+        precondition(History.recap([]) == nil && History.short(12.4) == "12s")
         let rightOption = NSEvent.ModifierFlags(rawValue: NSEvent.ModifierFlags.option.rawValue | 0x40)
         let leftOption = NSEvent.ModifierFlags(rawValue: NSEvent.ModifierFlags.option.rawValue | 0x20)
         precondition(DictationKey.rightOption.isDown(rightOption) && !DictationKey.rightOption.isDown(leftOption), "left ⌥ isn't the dictation key")

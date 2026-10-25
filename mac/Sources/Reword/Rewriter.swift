@@ -160,6 +160,8 @@ final class Settings: ObservableObject {
         let cycle: [Script?] = [nil, .romanUrdu, .urdu, .english]
         return cycle[((cycle.firstIndex(of: script) ?? 0) + 1) % cycle.count]
     }
+    /// A Monday notification with last week's numbers. Off until the user turns it on.
+    @Published var weeklyRecap: Bool { didSet { defaults.set(weeklyRecap, forKey: "weeklyRecap") } }
     @Published var dictationKey: DictationKey { didSet { defaults.set(dictationKey.rawValue, forKey: "dictationKey") } }
     /// Tap to start and tap again to stop, instead of holding the key while talking.
     @Published var tapToTalk: Bool { didSet { defaults.set(tapToTalk, forKey: "tapToTalk") } }
@@ -200,6 +202,7 @@ final class Settings: ObservableObject {
         appearance = Appearance(rawValue: defaults.string(forKey: "appearance") ?? "") ?? .system
         dictationKey = DictationKey(rawValue: defaults.string(forKey: "dictationKey") ?? "") ?? .fn
         tapToTalk = defaults.bool(forKey: "tapToTalk")
+        weeklyRecap = defaults.bool(forKey: "weeklyRecap")
     }
 }
 

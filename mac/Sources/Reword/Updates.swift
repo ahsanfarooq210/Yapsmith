@@ -31,12 +31,17 @@ enum Updates {
 
     /// A macOS notification; clicking it installs (AppDelegate is the delegate). The first one asks for permission.
     static func notify(_ release: Release) async {
+        await post("update", "Reword \(release.version) is out", "Click to install it. Reword restarts on its own.") // the menu still offers it
+    }
+
+    /// Shows a notification now; the identifier tells the click handler what it was ("update", "recap").
+    static func post(_ id: String, _ title: String, _ body: String) async {
         let center = UNUserNotificationCenter.current()
-        guard (try? await center.requestAuthorization(options: [.alert])) == true else { return } // the menu still offers it
+        guard (try? await center.requestAuthorization(options: [.alert])) == true else { return }
         let content = UNMutableNotificationContent()
-        content.title = "Reword \(release.version) is out"
-        content.body = "Click to install it. Reword restarts on its own."
-        try? await center.add(UNNotificationRequest(identifier: "update", content: content, trigger: nil))
+        content.title = title
+        content.body = body
+        try? await center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
     }
 
     /// One click, from the menu or the notification: ask GitHub again, download, swap the app in place, relaunch.
