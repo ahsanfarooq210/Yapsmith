@@ -301,6 +301,10 @@ enum SelfTest {
                      == ["Kubernetes", "RipeSeed"], "several fixes at once, known words skipped")
         precondition(fixes(said, "Hi team. Meeting with Ahmad tomorrow.", []) == ["Ahmad"], "punctuation isn't a fix")
         precondition(fixes("their is a plan", "there is a plan", []).isEmpty, "a grammar fix, not a term")
+        precondition(Dictation.speechPrompt(words: ["RipeSeed"], name: "Noor", fieldText: "Ask Osama about") == "Noor, RipeSeed, Ask Osama about")
+        precondition(Dictation.speechPrompt(words: Array(repeating: "Kubernetes", count: 99), name: "", fieldText: String(repeating: "x", count: 900)).count <= 800)
+        precondition(Dictation.contextWords(name: "Noor Muhammad", fieldText: "ping Osama about Osama's v2.1 and the deploy") == ["Noor", "Muhammad", "Osama"],
+                     "names from the field, once each; everyday words skipped")
         precondition(DictionaryLearning.distance("kitten", "sitting") == 3 && DictionaryLearning.distance("", "abc") == 3)
         precondition(WordDiff.diff("hello there", "Hello there.").allSatisfy { $0.change == .same }, "case and punctuation aren't changes")
         precondition(WordDiff.diff("kal 5 baje", "Kal 6 baje.").map(\.change) == [.same, .removed, .added, .same])
@@ -405,6 +409,13 @@ if let index = CommandLine.arguments.firstIndex(of: "--transcribe"), index + 2 <
         var start = Date()
         let raw = (try? await Dictation.transcribe(file: URL(fileURLWithPath: args[index + 1]), locale: args[index + 2])) ?? "(failed)"
         print(String(format: "heard (%.1fs): ", Date().timeIntervalSince(start)) + raw)
+        // With REWORD_TEST_KEY for Groq, cloud speech hears the same file (the Keychain is never read here).
+        if useTestKey(), Settings.shared.provider == .groq {
+            start = Date()
+            let cloud = (try? await Rewriter.transcribe(URL(fileURLWithPath: args[index + 1]), prompt: Library.shared.words.joined(separator: ", "),
+                                                        language: args[index + 2].hasPrefix("en") ? "en" : nil)) ?? "(failed)"
+            print(String(format: "cloud heard (%.1fs): ", Date().timeIntervalSince(start)) + cloud)
+        }
         start = Date()
         let typed = await Cleanup.run(raw, app: index + 3 < args.count ? args[index + 3] : "Notes", fieldText: nil)
         print(String(format: "typed (%.1fs): ", Date().timeIntervalSince(start)) + typed)

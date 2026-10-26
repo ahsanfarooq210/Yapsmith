@@ -49,6 +49,7 @@ final class Dictation {
     private var startedAt = Date()
     private var app = ""
     private var fieldText: String?
+    private var recording: URL? // cloud speech: the audio, kept only until Groq has it
 
     func start(_ mode: Mode) {
         guard !isActive else { return }
@@ -65,11 +66,13 @@ final class Dictation {
             HUD.show("Writing…", .progress)
             do {
                 try await analyzer.finalizeAndFinishThroughEndOfInput()
-                let raw = (try await transcript?.value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                var raw = (try await transcript?.value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 let seconds = Date().timeIntervalSince(startedAt)
                 let selected = await selection?.value
-                let (mode, app, fieldText) = (self.mode, self.app, self.fieldText)
+                let (mode, app, fieldText, audio) = (self.mode, self.app, self.fieldText, recording)
+                recording = nil
                 teardown()
+                if let audio { raw = await Self.cloudTranscript(audio, fallback: raw, fieldText: fieldText) }
                 await finish(raw, mode: mode, app: app, fieldText: fieldText, selection: selected, seconds: seconds)
             } catch {
                 teardown()
@@ -149,7 +152,10 @@ final class Dictation {
         if Settings.shared.micID != 0 {
             try? engine.inputNode.auAudioUnit.setDeviceID(AUAudioObjectID(Settings.shared.micID))
         }
-        try Self.tap(engine, to: format, boost: Settings.shared.boostQuietVoice, into: continuation)
+        // Cloud speech records alongside the Mac's recognizer, which stays the fallback.
+        recording = Settings.shared.usesCloudSpeech ? FileManager.default.temporaryDirectory.appendingPathComponent("reword-\(UUID()).wav") : nil
+        let file = recording.flatMap { try? AVAudioFile(forWriting: $0, settings: format.settings, commonFormat: format.commonFormat, interleaved: format.isInterleaved) }
+        try Self.tap(engine, to: format, boost: Settings.shared.boostQuietVoice, file: file, into: continuation)
         engine.prepare()
         try engine.start()
         self.engine = engine
@@ -157,7 +163,7 @@ final class Dictation {
 
         let transcriber = SpeechTranscriber(locale: Locale(identifier: Settings.shared.voiceLocale), preset: .transcription)
         let analyzer = SpeechAnalyzer(modules: [transcriber])
-        let words = Library.shared.words
+        let words = Library.shared.words + Self.contextWords(name: Settings.shared.name, fieldText: fieldText)
         if !words.isEmpty {
             let context = AnalysisContext()
             context.contextualStrings[.general] = words
@@ -193,7 +199,7 @@ final class Dictation {
     }
 
     /// Runs on the audio thread, so it must not touch main-actor state.
-    nonisolated private static func tap(_ engine: AVAudioEngine, to format: AVAudioFormat, boost: Bool,
+    nonisolated private static func tap(_ engine: AVAudioEngine, to format: AVAudioFormat, boost: Bool, file: AVAudioFile?,
                                         into continuation: AsyncStream<AnalyzerInput>.Continuation) throws {
         let inputFormat = engine.inputNode.outputFormat(forBus: 0)
         guard inputFormat.sampleRate > 0, let converter = AVAudioConverter(from: inputFormat, to: format) else {
@@ -216,7 +222,10 @@ final class Dictation {
                 status.pointee = .haveData
                 return buffer
             }
-            if error == nil, output.frameLength > 0 { continuation.yield(AnalyzerInput(buffer: output)) }
+            if error == nil, output.frameLength > 0 {
+                try? file?.write(from: output) // closed when the tap goes, before the upload
+                continuation.yield(AnalyzerInput(buffer: output))
+            }
             if let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 {
                 let count = Int(buffer.frameLength)
                 var sum: Float = 0
@@ -225,6 +234,38 @@ final class Dictation {
                 Task { @MainActor in Meter.shared.level = level }
             }
         }
+    }
+
+    /// Groq's transcript of the recording, or the Mac's when Groq fails. The audio is deleted either way.
+    private static func cloudTranscript(_ audio: URL, fallback: String, fieldText: String?) async -> String {
+        defer { try? FileManager.default.removeItem(at: audio) }
+        let settings = Settings.shared
+        let prompt = speechPrompt(words: Library.shared.words, name: settings.name, fieldText: fieldText)
+        do {
+            let text = try await Rewriter.transcribe(audio, prompt: prompt, language: settings.voiceLocale.hasPrefix("en") ? "en" : nil)
+            Log.add("Cloud speech (\(settings.speechModel)) heard: \(text)")
+            return text.isEmpty ? fallback : text
+        } catch {
+            Log.add("Cloud speech failed, used the Mac's transcript: \(error.localizedDescription)")
+            return fallback
+        }
+    }
+
+    /// What Whisper should expect, most recent last, as it reads the prompt as the text before the audio.
+    /// Kept under Whisper's 224-token prompt limit.
+    nonisolated static func speechPrompt(words: [String], name: String, fieldText: String?) -> String {
+        var parts = [name] + words.prefix(40)
+        if let fieldText, !fieldText.isEmpty { parts.append(String(fieldText.suffix(300))) }
+        return String(parts.filter { !$0.isEmpty }.joined(separator: ", ").suffix(800))
+    }
+
+    /// Names and terms already in the text box (capitalized, or with digits) plus the user's name, so the Mac's
+    /// recognizer leans toward them too.
+    nonisolated static func contextWords(name: String, fieldText: String?) -> [String] {
+        let field = (fieldText ?? "").components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { $0.count >= 3 && ($0.first?.isUppercase == true || $0.contains(where: \.isNumber)) }
+        var seen = Set<String>()
+        return (name.split(separator: " ").map(String.init) + field).filter { seen.insert($0).inserted }.prefix(30).map { $0 }
     }
 
     private func finish(_ raw: String, mode: Mode, app: String, fieldText: String?, selection: String?, seconds: Double) async {
@@ -268,6 +309,8 @@ final class Dictation {
     }
 
     private func teardown() {
+        if let recording { try? FileManager.default.removeItem(at: recording) }
+        recording = nil
         engine = nil
         analyzer = nil
         input = nil

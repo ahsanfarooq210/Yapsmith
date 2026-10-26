@@ -155,6 +155,18 @@ struct SettingsView: View {
                 }
                 .labelsHidden().fixedSize()
             }
+            FormRow(title: "Cloud speech (Groq)", detail: "Your voice is sent to Groq to be written down. Often better with names and mixed Urdu and English") {
+                Toggle("Cloud speech (Groq)", isOn: $settings.cloudSpeech).toggleStyle(.switch).labelsHidden()
+            }
+            if settings.cloudSpeech {
+                FormRow(title: "Speech model", detail: settings.offlineMode ? "Off while Offline mode is on"
+                        : settings.groqKey.isEmpty ? "Add a Groq key in Settings › AI to use this" : "If Groq can't be reached, the Mac writes it down instead") {
+                    Picker("Speech model", selection: $settings.speechModel) {
+                        ForEach(Settings.speechModels, id: \.0) { Text($0.1).tag($0.0) }
+                    }
+                    .labelsHidden().fixedSize()
+                }
+            }
             FormRow(title: "Whisper mode", detail: "Boosts a quiet voice, for open offices") {
                 Toggle("Whisper mode", isOn: $settings.boostQuietVoice).toggleStyle(.switch).labelsHidden()
             }
