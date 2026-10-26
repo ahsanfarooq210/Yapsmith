@@ -49,7 +49,7 @@ final class Dictation {
     private var startedAt = Date()
     private var app = ""
     private var fieldText: String?
-    private var recording: URL? // cloud speech: the audio, kept only until Groq has it
+    private var recording: Recording? // cloud speech: the audio, in memory only until Groq has it
 
     func start(_ mode: Mode) {
         guard !isActive else { return }
@@ -72,7 +72,7 @@ final class Dictation {
                 let (mode, app, fieldText, audio) = (self.mode, self.app, self.fieldText, recording)
                 recording = nil
                 teardown()
-                if let audio { raw = await Self.cloudTranscript(audio, fallback: raw, fieldText: fieldText) }
+                if let audio { raw = await Self.cloudTranscript(audio.wav, fallback: raw, fieldText: fieldText) }
                 await finish(raw, mode: mode, app: app, fieldText: fieldText, selection: selected, seconds: seconds)
             } catch {
                 teardown()
@@ -153,9 +153,8 @@ final class Dictation {
             try? engine.inputNode.auAudioUnit.setDeviceID(AUAudioObjectID(Settings.shared.micID))
         }
         // Cloud speech records alongside the Mac's recognizer, which stays the fallback.
-        recording = Settings.shared.usesCloudSpeech ? FileManager.default.temporaryDirectory.appendingPathComponent("reword-\(UUID()).wav") : nil
-        let file = recording.flatMap { try? AVAudioFile(forWriting: $0, settings: format.settings, commonFormat: format.commonFormat, interleaved: format.isInterleaved) }
-        try Self.tap(engine, to: format, boost: Settings.shared.boostQuietVoice, file: file, into: continuation)
+        recording = Settings.shared.usesCloudSpeech ? Recording(sampleRate: format.sampleRate) : nil
+        try Self.tap(engine, to: format, boost: Settings.shared.boostQuietVoice, recording: recording, into: continuation)
         engine.prepare()
         try engine.start()
         self.engine = engine
@@ -199,7 +198,7 @@ final class Dictation {
     }
 
     /// Runs on the audio thread, so it must not touch main-actor state.
-    nonisolated private static func tap(_ engine: AVAudioEngine, to format: AVAudioFormat, boost: Bool, file: AVAudioFile?,
+    nonisolated private static func tap(_ engine: AVAudioEngine, to format: AVAudioFormat, boost: Bool, recording: Recording?,
                                         into continuation: AsyncStream<AnalyzerInput>.Continuation) throws {
         let inputFormat = engine.inputNode.outputFormat(forBus: 0)
         guard inputFormat.sampleRate > 0, let converter = AVAudioConverter(from: inputFormat, to: format) else {
@@ -223,7 +222,7 @@ final class Dictation {
                 return buffer
             }
             if error == nil, output.frameLength > 0 {
-                try? file?.write(from: output) // closed when the tap goes, before the upload
+                recording?.append(output)
                 continuation.yield(AnalyzerInput(buffer: output))
             }
             if let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 {
@@ -236,13 +235,12 @@ final class Dictation {
         }
     }
 
-    /// Groq's transcript of the recording, or the Mac's when Groq fails. The audio is deleted either way.
-    private static func cloudTranscript(_ audio: URL, fallback: String, fieldText: String?) async -> String {
-        defer { try? FileManager.default.removeItem(at: audio) }
+    /// Groq's transcript of the recording, or the Mac's when Groq fails.
+    private static func cloudTranscript(_ audio: Data, fallback: String, fieldText: String?) async -> String {
         let settings = Settings.shared
         let prompt = speechPrompt(words: Library.shared.words, name: settings.name, fieldText: fieldText)
         do {
-            let text = try await Rewriter.transcribe(audio, prompt: prompt, language: settings.voiceLocale.hasPrefix("en") ? "en" : nil)
+            let text = try await Rewriter.transcribe(audio, filename: "speech.wav", prompt: prompt, language: settings.voiceLocale.hasPrefix("en") ? "en" : nil)
             Log.add("Cloud speech (\(settings.speechModel)) heard: \(text)")
             return text.isEmpty ? fallback : text
         } catch {
@@ -309,7 +307,6 @@ final class Dictation {
     }
 
     private func teardown() {
-        if let recording { try? FileManager.default.removeItem(at: recording) }
         recording = nil
         engine = nil
         analyzer = nil
@@ -317,6 +314,61 @@ final class Dictation {
         transcript = nil
         selection = nil
         isActive = false
+    }
+}
+
+/// Cloud speech's copy of the audio, as 16-bit mono samples. The audio thread appends; the main actor reads it once
+/// dictation stops. Never written to disk: an AVAudioFile written from the audio thread crashed the app.
+final class Recording: @unchecked Sendable {
+    private let lock = NSLock()
+    private var samples = Data()
+    let sampleRate: Int
+
+    init(sampleRate: Double) { self.sampleRate = Int(sampleRate) }
+
+    func append(_ buffer: AVAudioPCMBuffer) {
+        let count = Int(buffer.frameLength)
+        var chunk = Data(count: count * 2)
+        chunk.withUnsafeMutableBytes { raw in
+            let out = raw.bindMemory(to: Int16.self)
+            if let ints = buffer.int16ChannelData?[0] {
+                for i in 0..<count { out[i] = ints[i].littleEndian }
+            } else if let floats = buffer.floatChannelData?[0] {
+                for i in 0..<count { out[i] = Int16(max(-1, min(1, floats[i])) * 32767).littleEndian }
+            }
+        }
+        lock.withLock { samples.append(chunk) }
+    }
+
+    var wav: Data { lock.withLock { Self.wav(samples, sampleRate: sampleRate) } }
+
+    /// Dev check (`--transcribe`): an audio file converted and appended the way the microphone tap does it.
+    static func from(file url: URL, format: AVAudioFormat) throws -> Data {
+        let source = try AVAudioFile(forReading: url)
+        guard let input = AVAudioPCMBuffer(pcmFormat: source.processingFormat, frameCapacity: AVAudioFrameCount(source.length)),
+              let converter = AVAudioConverter(from: source.processingFormat, to: format),
+              let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(Double(source.length) * format.sampleRate / source.processingFormat.sampleRate) + 1)
+        else { throw RewordError(message: "Can't convert \(url.lastPathComponent)") }
+        try source.read(into: input)
+        var consumed = false
+        _ = converter.convert(to: output, error: nil) { _, status in
+            if consumed { status.pointee = .endOfStream; return nil }
+            consumed = true
+            status.pointee = .haveData
+            return input
+        }
+        let recording = Recording(sampleRate: format.sampleRate)
+        recording.append(output)
+        return recording.wav
+    }
+
+    /// A 16-bit mono PCM WAV: the 44-byte header, then the samples.
+    nonisolated static func wav(_ pcm: Data, sampleRate: Int) -> Data {
+        func le<T: FixedWidthInteger>(_ value: T) -> Data { withUnsafeBytes(of: value.littleEndian) { Data($0) } }
+        var data = Data("RIFF".utf8) + le(UInt32(36 + pcm.count)) + Data("WAVEfmt ".utf8)
+        data += le(UInt32(16)) + le(UInt16(1)) + le(UInt16(1)) + le(UInt32(sampleRate)) + le(UInt32(sampleRate * 2))
+        data += le(UInt16(2)) + le(UInt16(16)) + Data("data".utf8) + le(UInt32(pcm.count))
+        return data + pcm
     }
 }
 

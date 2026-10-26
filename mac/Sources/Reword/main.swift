@@ -301,6 +301,8 @@ enum SelfTest {
                      == ["Kubernetes", "RipeSeed"], "several fixes at once, known words skipped")
         precondition(fixes(said, "Hi team. Meeting with Ahmad tomorrow.", []) == ["Ahmad"], "punctuation isn't a fix")
         precondition(fixes("their is a plan", "there is a plan", []).isEmpty, "a grammar fix, not a term")
+        let wav = Recording.wav(Data(count: 6), sampleRate: 16_000)
+        precondition(wav.count == 50 && wav.prefix(4) == Data("RIFF".utf8) && wav[24..<28] == Data([0x80, 0x3E, 0, 0]), "WAV header, 16 kHz")
         precondition(Dictation.speechPrompt(words: ["RipeSeed"], name: "Noor", fieldText: "Ask Osama about") == "Noor, RipeSeed, Ask Osama about")
         precondition(Dictation.speechPrompt(words: Array(repeating: "Kubernetes", count: 99), name: "", fieldText: String(repeating: "x", count: 900)).count <= 800)
         precondition(Dictation.contextWords(name: "Noor Muhammad", fieldText: "ping Osama about Osama's v2.1 and the deploy") == ["Noor", "Muhammad", "Osama"],
@@ -409,10 +411,16 @@ if let index = CommandLine.arguments.firstIndex(of: "--transcribe"), index + 2 <
         var start = Date()
         let raw = (try? await Dictation.transcribe(file: URL(fileURLWithPath: args[index + 1]), locale: args[index + 2])) ?? "(failed)"
         print(String(format: "heard (%.1fs): ", Date().timeIntervalSince(start)) + raw)
-        // With REWORD_TEST_KEY for Groq, cloud speech hears the same file (the Keychain is never read here).
+        // Cloud speech sends Recording's WAV: rebuild it from the file as dictation would, and check the Mac hears it too.
+        let wav = try! await Recording.from(file: URL(fileURLWithPath: args[index + 1]), format: Dictation.shared.prepare())
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent("reword-check.wav")
+        try! wav.write(to: copy)
+        print("recording heard: " + ((try? await Dictation.transcribe(file: copy, locale: args[index + 2])) ?? "(failed)"))
+        try? FileManager.default.removeItem(at: copy)
+        // With REWORD_TEST_KEY for Groq, cloud speech hears it as well (the Keychain is never read here).
         if useTestKey(), Settings.shared.provider == .groq {
             start = Date()
-            let cloud = (try? await Rewriter.transcribe(URL(fileURLWithPath: args[index + 1]), prompt: Library.shared.words.joined(separator: ", "),
+            let cloud = (try? await Rewriter.transcribe(wav, filename: "speech.wav", prompt: Library.shared.words.joined(separator: ", "),
                                                         language: args[index + 2].hasPrefix("en") ? "en" : nil)) ?? "(failed)"
             print(String(format: "cloud heard (%.1fs): ", Date().timeIntervalSince(start)) + cloud)
         }

@@ -359,7 +359,7 @@ enum Rewriter {
 
     /// Cloud speech: Groq's Whisper writes down a recording. `prompt` is context it should expect (names, terms,
     /// the text before the cursor); `language` nil lets Whisper tell, for mixed Urdu and English.
-    static func transcribe(_ audio: URL, prompt: String, language: String?) async throws -> String {
+    static func transcribe(_ audio: Data, filename: String, prompt: String, language: String?) async throws -> String {
         let settings = Settings.shared, boundary = UUID().uuidString
         var request = authorized(URL(string: Provider.groq.baseURL + "audio/transcriptions")!, key: settings.groqKey, timeout: 20)
         request.httpMethod = "POST"
@@ -370,8 +370,8 @@ enum Rewriter {
         for (name, value) in fields {
             body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".utf8))
         }
-        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"speech.wav\"\r\nContent-Type: audio/wav\r\n\r\n".utf8))
-        body.append(try Data(contentsOf: audio))
+        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(filename)\"\r\n\r\n".utf8))
+        body.append(audio)
         body.append(Data("\r\n--\(boundary)--\r\n".utf8))
         request.httpBody = body
         return ((try await send(request, provider: .groq))["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
