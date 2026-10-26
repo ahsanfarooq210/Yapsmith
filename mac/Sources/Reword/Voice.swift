@@ -239,13 +239,12 @@ final class Dictation {
                 Library.shared.notes.insert(Note(text: text, app: app), at: 0)
                 return HUD.offer(text)
             }
-            let before = FocusedField.current()?.text ?? ""
             await TextBridge.paste(text)
             Log.add("Typed: \(text)")
             History.shared.add(action: "Dictation", app: app, original: raw, result: text, kind: "voice", seconds: seconds)
             let saved = History.timeSaved(words: raw.split(whereSeparator: \.isWhitespace).count, speaking: seconds)
             HUD.show(saved < 1 ? "Done · ⌘Z to undo" : "+\(History.short(saved)) saved · ⌘Z to undo", .done)
-            Task { await DictionaryLearning.watch(pasted: text, before: before) }
+            Task { await DictionaryLearning.watch(pasted: text, app: app) }
         case .command:
             if let selection, !selection.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 HUD.hide()

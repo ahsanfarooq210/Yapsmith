@@ -153,11 +153,12 @@ struct DayGroup: Identifiable {
 enum WordDiff {
     enum Change { case same, removed, added }
 
-    static func diff(_ old: String, _ new: String) -> [(word: String, change: Change)] {
+    /// `exact`: case counts too, so "iphone" → "iPhone" shows as a change (dictionary learning). Punctuation never does.
+    static func diff(_ old: String, _ new: String, exact: Bool = false) -> [(word: String, change: Change)] {
         let a = old.split(whereSeparator: \.isWhitespace).map(String.init)
         let b = new.split(whereSeparator: \.isWhitespace).map(String.init)
-        let ka = a.map { $0.lowercased().filter { $0.isLetter || $0.isNumber } }
-        let kb = b.map { $0.lowercased().filter { $0.isLetter || $0.isNumber } }
+        let key = { (word: String) in (exact ? word : word.lowercased()).filter { $0.isLetter || $0.isNumber } }
+        let ka = a.map(key), kb = b.map(key)
         // Longest common subsequence, filled from the end so the walk below can go forwards.
         var common = Array(repeating: Array(repeating: 0, count: kb.count + 1), count: ka.count + 1)
         for i in ka.indices.reversed() {

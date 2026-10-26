@@ -186,39 +186,69 @@ enum FocusedField {
     }
 }
 
-/// Learns names the user fixes by hand: dictate "Ahmed", retype it as "Ahmad", and "Ahmad" joins the Dictionary.
+/// Learns names and terms the user fixes by hand after a dictation, like Wispr Flow's auto-learn. Wispr asks a
+/// server which edits are real terms; here a fix counts unless it only swaps one everyday word for another.
 @MainActor
 enum DictionaryLearning {
-    /// Watches the field for 30 seconds after a dictation is pasted. `before` is the field's text just before the paste.
-    static func watch(pasted: String, before: String) async {
-        let pastedState = FocusedField.current()?.text
-        var previous = pastedState
+    /// Watches the field for 30 seconds after a dictation is pasted, learning each fix once it stops changing.
+    static func watch(pasted: String, app: String) async {
+        try? await Task.sleep(for: .milliseconds(500)) // the paste lands a moment after ⌘V
+        guard let (field, pastedState) = FocusedField.current(), letters(pastedState).contains(letters(pasted)) else {
+            return Log.add("Dictionary learning: can't read the text box in \(app)")
+        }
+        var previous = pastedState, learned: Set<String> = []
         for _ in 0..<15 {
             try? await Task.sleep(for: .seconds(2))
-            let now = FocusedField.current()?.text
+            // Stop when focus moves on: another field's text isn't an edit of this one.
+            guard let (now, text) = FocusedField.current(), CFEqual(now, field) else { return }
             // Only judge an edit once it has stopped changing, so a half-typed word isn't learned.
-            if let now, now == previous, now != pastedState, let word = correction(pasted: pasted, before: before, after: now) {
-                if !Library.shared.words.contains(word) {
-                    Library.shared.words.append(word)
-                    Log.add("Learned \"\(word)\" into the Dictionary")
-                    HUD.show("Added “\(word)” to Dictionary", .done)
-                }
-                return
+            if text == previous, text != pastedState {
+                let new = corrections(from: pastedState, to: text, known: Library.shared.words + learned, isWord: isWord)
+                if !new.isEmpty { learn(new) }
+                learned.formUnion(new)
             }
-            previous = now
+            previous = text
         }
     }
 
-    /// The word typed over a dictated one, when exactly one word changed and it's spelled much the same.
-    nonisolated static func correction(pasted: String, before: String, after: String) -> String? {
-        func words(_ text: String) -> Set<String> {
-            Set(text.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty })
+    private static func learn(_ words: [String]) {
+        Library.shared.words.append(contentsOf: words)
+        Log.add("Learned \(words.map { "\"\($0)\"" }.joined(separator: ", ")) into the Dictionary")
+        HUD.show("Added \(words.map { "“\($0)”" }.joined(separator: ", ")) · click to undo", .done) {
+            Library.shared.words.removeAll(where: words.contains)
+            Log.add("Undid learning \(words.joined(separator: ", "))")
+            HUD.show("Removed from Dictionary", .done)
         }
-        let removed = words(pasted).subtracting(words(after))
-        let added = words(after).subtracting(words(before + " " + pasted))
-        guard removed.count == 1, added.count == 1, let old = removed.first, let new = added.first,
-              new.count >= 3, !old.hasPrefix(new) else { return nil } // a prefix is a word still being typed or deleted
-        return distance(old.lowercased(), new.lowercased()) <= max(2, old.count / 3) ? new : nil
+    }
+
+    /// A word the Mac's dictionary knows, in any of the user's spell-check languages.
+    static func isWord(_ word: String) -> Bool {
+        NSSpellChecker.shared.checkSpelling(of: word, startingAt: 0).location == NSNotFound
+    }
+
+    private nonisolated static func letters(_ text: String) -> String { text.lowercased().filter(\.isLetter) }
+
+    /// Words typed over dictated ones that are worth learning, at most 4: not already known, spelled much like what
+    /// they replaced, and not a swap of everyday words ("their" → "there"). Name- or code-shaped words (RipeSeed,
+    /// iPhone, v2) always count: the spell checker knows many of them, so it can't be the only judge.
+    nonisolated static func corrections(from pasted: String, to edited: String, known: [String], isWord: (String) -> Bool) -> [String] {
+        var found: [String] = [], removed: [String] = []
+        let known = Set(known.map { $0.lowercased() })
+        for part in WordDiff.diff(pasted, edited, exact: true) {
+            switch part.change {
+            case .same: removed = []
+            case .removed: removed.append(part.word)
+            case .added:
+                let word = part.word.trimmingCharacters(in: .punctuationCharacters), old = letters(removed.joined())
+                let shaped = word.dropFirst().contains(where: \.isUppercase) || word.contains(where: \.isNumber) && word.contains(where: \.isLetter)
+                guard !old.isEmpty, word.count >= 3, !known.contains(word.lowercased()), !found.contains(word),
+                      !old.hasPrefix(letters(word)) || shaped, // a prefix is a word still being typed or deleted
+                      shaped || !isWord(word.lowercased()) || !removed.allSatisfy({ isWord($0.trimmingCharacters(in: .punctuationCharacters).lowercased()) }),
+                      distance(old, letters(word)) <= max(2, word.count / 2) else { continue }
+                found.append(word)
+            }
+        }
+        return Array(found.prefix(4))
     }
 
     /// Edit distance between two words.

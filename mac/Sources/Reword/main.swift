@@ -285,13 +285,22 @@ enum SelfTest {
         precondition(Rewriter.better("openai/gpt-oss-120b", than: "qwen/qwen3.8-27b", .groq), "preferred family first")
         precondition(Cleanup.needsAI("I am looking, sorry, it's still loading", style: nil, locale: "en-US"), "cue followed by a comma")
         precondition(Cleanup.needsAI("kal milte hain. Nahi nahi, parson", style: nil, locale: "ur-IN"))
-        let said = "Meeting with Ahmed tomorrow"
-        precondition(DictionaryLearning.correction(pasted: said, before: "Hi team.", after: "Hi team. Meeting with Ahmad tomorrow") == "Ahmad")
-        precondition(DictionaryLearning.correction(pasted: "call iphone support", before: "", after: "call iPhone support") == "iPhone", "case fix")
-        precondition(DictionaryLearning.correction(pasted: said, before: "", after: "Meeting with Ahm tomorrow") == nil, "still typing")
-        precondition(DictionaryLearning.correction(pasted: said, before: "", after: "Let's skip the meeting") == nil, "a rewrite, not a fix")
-        precondition(DictionaryLearning.correction(pasted: said, before: "", after: "Meeting with Ahmad tomorrow and Sara") == nil, "more typed")
-        precondition(DictionaryLearning.correction(pasted: said, before: "", after: "Meeting with Bilal tomorrow") == nil, "a different name")
+        let common: Set = ["meeting", "with", "tomorrow", "about", "call", "support", "let's", "skip", "the", "and", "hi", "team",
+                           "their", "there", "is", "a", "plan"]
+        let fixes = { (from: String, to: String, known: [String]) in
+            DictionaryLearning.corrections(from: from, to: to, known: known, isWord: { common.contains($0.lowercased()) })
+        }
+        let said = "Hi team. Meeting with Ahmed tomorrow"
+        precondition(fixes(said, "Hi team. Meeting with Ahmad tomorrow", []) == ["Ahmad"])
+        precondition(fixes("call iphone support", "call iPhone support", []) == ["iPhone"], "case fix")
+        precondition(fixes(said, "Hi team. Meeting with Ahm tomorrow", []).isEmpty, "still typing")
+        precondition(fixes(said, "Let's skip the meeting", []).isEmpty, "a rewrite, not a fix")
+        precondition(fixes(said, "Hi team. Meeting with Ahmad tomorrow and Sara", []) == ["Ahmad"], "typing more doesn't count")
+        precondition(fixes(said, "Hi team. Meeting with Bilal tomorrow", []).isEmpty, "a different name")
+        precondition(fixes("Meeting Ahmed about cuber nettys and ripe seed", "Meeting Ahmad about Kubernetes and RipeSeed", ["ahmad"])
+                     == ["Kubernetes", "RipeSeed"], "several fixes at once, known words skipped")
+        precondition(fixes(said, "Hi team. Meeting with Ahmad tomorrow.", []) == ["Ahmad"], "punctuation isn't a fix")
+        precondition(fixes("their is a plan", "there is a plan", []).isEmpty, "a grammar fix, not a term")
         precondition(DictionaryLearning.distance("kitten", "sitting") == 3 && DictionaryLearning.distance("", "abc") == 3)
         precondition(WordDiff.diff("hello there", "Hello there.").allSatisfy { $0.change == .same }, "case and punctuation aren't changes")
         precondition(WordDiff.diff("kal 5 baje", "Kal 6 baje.").map(\.change) == [.same, .removed, .added, .same])
