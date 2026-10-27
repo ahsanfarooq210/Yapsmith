@@ -150,10 +150,15 @@ final class Dictation {
         // Mic first: audio waits in the stream while the analyzer starts, so the first words aren't cut off.
         let (stream, continuation) = AsyncStream.makeStream(of: AnalyzerInput.self)
         let engine = AVAudioEngine()
-        if Settings.shared.micID != 0 {
-            do { try engine.inputNode.auAudioUnit.setDeviceID(AUAudioObjectID(Settings.shared.micID)) } catch {
-                Log.add("The microphone picked in Settings (\(Settings.shared.micID)) isn't connected; using the default")
+        let mic = Settings.shared.micID
+        // A picked mic that's gone (AirPods put away) must not be set: the input is left with no device, so no audio
+        // arrives and the dictation never finishes.
+        if mic != 0, Microphones.all().contains(where: { $0.id == mic }) {
+            do { try engine.inputNode.auAudioUnit.setDeviceID(AUAudioObjectID(mic)) } catch {
+                Log.add("Couldn't switch to the microphone picked in Settings: \(error.localizedDescription)")
             }
+        } else if mic != 0 {
+            Log.add("The microphone picked in Settings (\(mic)) isn't connected; using the default")
         }
         // Cloud speech records alongside the Mac's recognizer, which stays the fallback.
         recording = Settings.shared.usesCloudSpeech ? Recording(sampleRate: format.sampleRate) : nil
