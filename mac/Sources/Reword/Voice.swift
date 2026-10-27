@@ -261,13 +261,16 @@ final class Dictation {
     }
 
     /// Groq's transcript of the recording, or the Mac's when Groq fails or makes things up.
-    private static func cloudTranscript(_ audio: Data, fallback: String) async -> String {
+    /// Urdu: left to itself Whisper writes Hindi script. A hint in Roman Urdu, or in Urdu script for those who chose it
+    /// in Write in, makes it write that.
+    static func cloudTranscript(_ audio: Data, fallback: String) async -> String {
         let settings = Settings.shared
-        let prompt = speechPrompt(words: Library.shared.words, name: settings.name)
+        let english = settings.voiceLocale.hasPrefix("en"), urduScript = settings.writeIn == .urdu
+        let prompt = speechPrompt(words: Library.shared.words, name: settings.name, style: english ? nil : urduScript ? .urdu : .romanUrdu)
         do {
-            let text = try await Rewriter.transcribe(audio, filename: "speech.wav", prompt: prompt, language: settings.voiceLocale.hasPrefix("en") ? "en" : nil)
+            let text = try await Rewriter.transcribe(audio, filename: "speech.wav", prompt: prompt, language: english ? "en" : urduScript ? "ur" : nil)
             Log.add("Cloud speech (\(settings.speechModel)) heard: \(text)")
-            let picked = pick(cloud: text, mac: fallback)
+            let picked = pick(cloud: text, mac: fallback, urduScript: urduScript)
             if picked != text { Log.add("Cloud speech didn't match what the Mac heard; typed the Mac's") }
             return picked
         } catch {
@@ -278,15 +281,28 @@ final class Dictation {
 
     /// Spellings Whisper should expect, under its 224-token prompt limit. Not the text already in the field: Whisper
     /// read that as speech and typed it again, many times over.
-    nonisolated static func speechPrompt(words: [String], name: String) -> String {
-        String(([name] + words.prefix(40)).filter { !$0.isEmpty }.joined(separator: ", ").prefix(800))
+    nonisolated static func speechPrompt(words: [String], name: String, style: Script? = nil) -> String {
+        let names = ([name] + words.prefix(40)).filter { !$0.isEmpty }.joined(separator: ", ")
+        // Whisper copies the hint's way of writing.
+        let example = switch style {
+        case .romanUrdu: "Theek hai bhai, kal milte hain. Main report bhej dunga. "
+        case .urdu: "ٹھیک ہے بھائی، کل ملتے ہیں۔ میں رپورٹ بھیج دوں گا۔ "
+        default: ""
+        }
+        return String((example + names).prefix(800))
     }
 
-    /// Whisper makes up text on silence and can loop its prompt. The Mac's recognizer doesn't, so it's the check:
-    /// nothing heard stays nothing, and a cloud transcript far longer than the Mac's is thrown away.
-    nonisolated static func pick(cloud: String, mac: String) -> String {
+    /// Whisper makes up text on silence, can loop its prompt, and can switch script. The Mac's recognizer doesn't, so
+    /// it's the check: nothing heard stays nothing, and a cloud transcript far longer than the Mac's, or in another
+    /// script (Urdu script only counts when `urduScript` asked for it), is thrown away.
+    nonisolated static func pick(cloud: String, mac: String, urduScript: Bool = false) -> String {
         let words = { (text: String) in text.split(whereSeparator: \.isWhitespace).count }
-        return cloud.isEmpty || mac.isEmpty || words(cloud) > words(mac) * 3 / 2 + 4 ? mac : cloud
+        let script = { (text: String) -> String in
+            let letters = text.unicodeScalars.filter(CharacterSet.letters.contains)
+            return letters.allSatisfy(\.isASCII) ? "latin" : letters.contains { (0x0600...0x06FF).contains($0.value) } ? "urdu" : "other"
+        }
+        let fits = script(cloud) == script(mac) || urduScript && script(cloud) == "urdu"
+        return cloud.isEmpty || mac.isEmpty || !fits || words(cloud) > words(mac) * 3 / 2 + 4 ? mac : cloud
     }
 
     /// Names and terms already in the text box (capitalized, or with digits) plus the user's name, so the Mac's
