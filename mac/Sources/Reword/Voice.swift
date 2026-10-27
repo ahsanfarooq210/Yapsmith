@@ -2,6 +2,7 @@ import AppKit
 import AVFoundation
 import CoreAudio
 import FoundationModels
+import ObjCCatch
 import Speech
 
 enum Microphones {
@@ -147,9 +148,18 @@ final class Dictation {
         let (stream, continuation) = AsyncStream.makeStream(of: AnalyzerInput.self)
         let engine = AVAudioEngine()
         if Settings.shared.micID != 0 {
-            try? engine.inputNode.auAudioUnit.setDeviceID(AUAudioObjectID(Settings.shared.micID))
+            do { try engine.inputNode.auAudioUnit.setDeviceID(AUAudioObjectID(Settings.shared.micID)) } catch {
+                Log.add("The microphone picked in Settings (\(Settings.shared.micID)) isn't connected; using the default")
+            }
         }
-        try Self.tap(engine, to: format, boost: Settings.shared.boostQuietVoice, into: continuation)
+        do {
+            try Self.tap(engine, to: format, boost: Settings.shared.boostQuietVoice, into: continuation)
+        } catch let error as TapError {
+            // Bluetooth mics like AirPods switch format as they open; by now the switch is usually done.
+            Log.add("Microphone tap failed, trying again: \(error.reason)")
+            try await Task.sleep(for: .milliseconds(300))
+            try Self.tap(engine, to: format, boost: Settings.shared.boostQuietVoice, into: continuation)
+        }
         engine.prepare()
         try engine.start()
         self.engine = engine
@@ -192,14 +202,20 @@ final class Dictation {
         return try await collect.value.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// The microphone refused the tap, usually because it changed format just then.
+    struct TapError: LocalizedError {
+        let reason: String
+        var errorDescription: String? { "The microphone changed. Try again." }
+    }
+
     /// Runs on the audio thread, so it must not touch main-actor state.
-    nonisolated private static func tap(_ engine: AVAudioEngine, to format: AVAudioFormat, boost: Bool,
+    nonisolated static func tap(_ engine: AVAudioEngine, to format: AVAudioFormat, boost: Bool,
                                         into continuation: AsyncStream<AnalyzerInput>.Continuation) throws {
         let inputFormat = engine.inputNode.outputFormat(forBus: 0)
         guard inputFormat.sampleRate > 0, let converter = AVAudioConverter(from: inputFormat, to: format) else {
             throw RewordError(message: "No microphone found. Pick one in Settings › Voice.")
         }
-        engine.inputNode.installTap(onBus: 0, bufferSize: 4096, format: inputFormat) { buffer, _ in
+        let block: AVAudioNodeTapBlock = { buffer, _ in
             if boost, let channels = buffer.floatChannelData {
                 // Whisper mode: lift quiet speech so the recognizer hears it.
                 for channel in 0..<Int(buffer.format.channelCount) {
@@ -224,6 +240,10 @@ final class Dictation {
                 let level = (sum / Float(count)).squareRoot()
                 Task { @MainActor in Meter.shared.level = level }
             }
+        }
+        // AVAudioEngine raises an Objective-C exception, not a Swift error, when the mic changes format under it.
+        if let failure = RewordCatch({ engine.inputNode.installTap(onBus: 0, bufferSize: 4096, format: inputFormat, block: block) }) {
+            throw TapError(reason: failure.localizedDescription)
         }
     }
 
