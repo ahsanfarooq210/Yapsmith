@@ -301,6 +301,7 @@ enum SelfTest {
                      == ["Kubernetes", "RipeSeed"], "several fixes at once, known words skipped")
         precondition(fixes(said, "Hi team. Meeting with Ahmad tomorrow.", []) == ["Ahmad"], "punctuation isn't a fix")
         precondition(fixes("their is a plan", "there is a plan", []).isEmpty, "a grammar fix, not a term")
+        precondition(fixes("about the release form.", "about the release form.Ke Barah", []).isEmpty, "the next dictation glued on")
         precondition(DictionaryLearning.distance("kitten", "sitting") == 3 && DictionaryLearning.distance("", "abc") == 3)
         precondition(WordDiff.diff("hello there", "Hello there.").allSatisfy { $0.change == .same }, "case and punctuation aren't changes")
         precondition(WordDiff.diff("kal 5 baje", "Kal 6 baje.").map(\.change) == [.same, .removed, .added, .same])

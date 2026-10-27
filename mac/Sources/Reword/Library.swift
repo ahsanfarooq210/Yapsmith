@@ -191,7 +191,11 @@ enum FocusedField {
 @MainActor
 enum DictionaryLearning {
     /// Watches the field for 30 seconds after a dictation is pasted, learning each fix once it stops changing.
+    private static var watching = 0 // each paste starts a new watch; the older one stops, as the next text isn't a fix
+
     static func watch(pasted: String, app: String) async {
+        watching += 1
+        let id = watching
         try? await Task.sleep(for: .milliseconds(500)) // the paste lands a moment after ⌘V
         guard let (field, pastedState) = FocusedField.current(), letters(pastedState).contains(letters(pasted)) else {
             return Log.add("Dictionary learning: can't read the text box in \(app)")
@@ -199,8 +203,8 @@ enum DictionaryLearning {
         var previous = pastedState, learned: Set<String> = []
         for _ in 0..<15 {
             try? await Task.sleep(for: .seconds(2))
-            // Stop when focus moves on: another field's text isn't an edit of this one.
-            guard let (now, text) = FocusedField.current(), CFEqual(now, field) else { return }
+            // Stop when focus moves on, or another dictation lands: neither is an edit of this one.
+            guard id == watching, let (now, text) = FocusedField.current(), CFEqual(now, field) else { return }
             // Only judge an edit once it has stopped changing, so a half-typed word isn't learned.
             if text == previous, text != pastedState {
                 let new = corrections(from: pastedState, to: text, known: Library.shared.words + learned, isWord: isWord)
@@ -243,6 +247,7 @@ enum DictionaryLearning {
                 let shaped = word.dropFirst().contains(where: \.isUppercase) || word.contains(where: \.isNumber) && word.contains(where: \.isLetter)
                 guard !old.isEmpty, word.count >= 3, !known.contains(word.lowercased()), !found.contains(word),
                       !old.hasPrefix(letters(word)) || shaped, // a prefix is a word still being typed or deleted
+                      letters(word) == old || !(letters(word).hasPrefix(old) || letters(word).hasSuffix(old)), // text glued on, not a fix
                       shaped || !isWord(word.lowercased()) || !removed.allSatisfy({ isWord($0.trimmingCharacters(in: .punctuationCharacters).lowercased()) }),
                       distance(old, letters(word)) <= max(2, word.count / 2) else { continue }
                 found.append(word)
