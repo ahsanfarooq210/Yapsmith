@@ -1,6 +1,8 @@
 import AppKit
+import AVFoundation
 import Carbon
 import Combine
+import Speech
 import SwiftUI
 import UserNotifications
 
@@ -71,6 +73,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         Task { await watchForUpdates() }
         Task { await sendWeeklyRecaps() }
 
+        if CommandLine.arguments.contains("--tap-test") {
+            Task { await Self.tapTest() }
+            return
+        }
         // First launch, or something still missing: the guide walks through each step.
         showHome(TextBridge.isTrusted(prompt: false) && Settings.shared.hasKey ? .home : .start)
     }
@@ -152,6 +158,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             }
             try? await Task.sleep(for: .seconds(3600))
         }
+    }
+
+    /// Dev tool: `Reword.app/Contents/MacOS/Reword --tap-test` forces AVAudioEngine's tap exception (a second tap on the
+    /// same bus) and checks it comes back as an error while the app, and the pill's main-actor timer, keep running.
+    private static func tapTest() async {
+        let engine = AVAudioEngine(), (_, input) = AsyncStream.makeStream(of: AnalyzerInput.self)
+        do {
+            let format = try await Dictation.shared.prepare()
+            try Dictation.tap(engine, to: format, boost: false, into: input)
+            try Dictation.tap(engine, to: format, boost: false, into: input)
+            print("FAIL: the second tap didn't raise")
+        } catch {
+            print("second tap: \(error.localizedDescription) [\((error as? Dictation.TapError)?.reason ?? "not a tap error")]")
+        }
+        try? await Task.sleep(for: .seconds(3)) // the pill's timer checks the main actor every 0.4 s: where it crashed
+        print("still running")
+        exit(0)
     }
 
     @objc private func updateNow() { Task { await Updates.installLatest() } }
