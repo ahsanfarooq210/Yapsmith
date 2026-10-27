@@ -301,6 +301,7 @@ enum SelfTest {
                      == ["Kubernetes", "RipeSeed"], "several fixes at once, known words skipped")
         precondition(fixes(said, "Hi team. Meeting with Ahmad tomorrow.", []) == ["Ahmad"], "punctuation isn't a fix")
         precondition(fixes("their is a plan", "there is a plan", []).isEmpty, "a grammar fix, not a term")
+        precondition(fixes("about the release form.", "about the release form.Ke Barah", []).isEmpty, "the next dictation glued on")
         let wav = Recording.wav(Data(count: 6), sampleRate: 16_000)
         precondition(wav.count == 50 && wav.prefix(4) == Data("RIFF".utf8) && wav[24..<28] == Data([0x80, 0x3E, 0, 0]), "WAV header, 16 kHz")
         precondition(Dictation.speechPrompt(words: ["RipeSeed"], name: "Noor", fieldText: "Ask Osama about") == "Noor, RipeSeed, Ask Osama about")
