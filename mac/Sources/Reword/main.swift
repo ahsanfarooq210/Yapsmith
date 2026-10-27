@@ -71,6 +71,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         Task { await watchForUpdates() }
         Task { await sendWeeklyRecaps() }
 
+        if CommandLine.arguments.contains("--dictation-test") {
+            Task { await Self.dictationTest() }
+            return
+        }
         // First launch, or something still missing: the guide walks through each step.
         showHome(TextBridge.isTrusted(prompt: false) && Settings.shared.hasKey ? .home : .start)
     }
@@ -152,6 +156,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             }
             try? await Task.sleep(for: .seconds(3600))
         }
+    }
+
+    /// Dev tool: `Reword.app/Contents/MacOS/Reword --dictation-test [audio]` runs real dictations from the mic without fn,
+    /// then quits. Alone, each is cancelled after 2 s (nothing typed, saved or sent). With an audio file, it's played
+    /// through the speakers while the mic listens, and the dictation finishes normally: typed into the focused app,
+    /// saved, sent to Groq if Cloud speech is on, and watched for fixes.
+    private static func dictationTest() async {
+        let args = CommandLine.arguments, audio = args.firstIndex(of: "--dictation-test").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
+        for round in 1...3 {
+            Dictation.shared.start(.dictate)
+            try? await Task.sleep(for: .seconds(1))
+            if let audio {
+                let player = Process()
+                player.executableURL = URL(fileURLWithPath: "/usr/bin/afplay")
+                player.arguments = [audio]
+                try? player.run()
+                while player.isRunning { try? await Task.sleep(for: .milliseconds(100)) }
+                Dictation.shared.stop()
+                for _ in 0..<200 where Dictation.shared.isActive { try? await Task.sleep(for: .milliseconds(100)) }
+                print("round \(round): stopped, still active: \(Dictation.shared.isActive)")
+                // --overlap: start the next one at once, while Groq still has this one (as with a slow VPN).
+                try? await Task.sleep(for: .seconds(args.contains("--overlap") ? 0.1 : 6)) // the paste, and some of the fix watching
+            } else {
+                Dictation.shared.cancel(quietly: true)
+                try? await Task.sleep(for: .seconds(2))
+            }
+            print("round \(round) ok, cloud speech \(Settings.shared.usesCloudSpeech ? "on" : "off")")
+        }
+        if args.contains("--overlap") { try? await Task.sleep(for: .seconds(70)) } // let hung requests time out here
+        print("done")
+        exit(0)
     }
 
     @objc private func updateNow() { Task { await Updates.installLatest() } }
@@ -304,8 +339,13 @@ enum SelfTest {
         precondition(fixes("about the release form.", "about the release form.Ke Barah", []).isEmpty, "the next dictation glued on")
         let wav = Recording.wav(Data(count: 6), sampleRate: 16_000)
         precondition(wav.count == 50 && wav.prefix(4) == Data("RIFF".utf8) && wav[24..<28] == Data([0x80, 0x3E, 0, 0]), "WAV header, 16 kHz")
-        precondition(Dictation.speechPrompt(words: ["RipeSeed"], name: "Noor", fieldText: "Ask Osama about") == "Noor, RipeSeed, Ask Osama about")
-        precondition(Dictation.speechPrompt(words: Array(repeating: "Kubernetes", count: 99), name: "", fieldText: String(repeating: "x", count: 900)).count <= 800)
+        precondition(Dictation.speechPrompt(words: ["RipeSeed"], name: "Noor") == "Noor, RipeSeed")
+        precondition(Dictation.speechPrompt(words: Array(repeating: "Kubernetes", count: 99), name: "").count <= 800)
+        let mac = "Schedule the meeting with Ofmed about the release tomorrow"
+        precondition(Dictation.pick(cloud: "Schedule the meeting with Ahmad about the release tomorrow.", mac: mac).contains("Ahmad"), "cloud wins")
+        precondition(Dictation.pick(cloud: Array(repeating: mac, count: 4).joined(separator: ". "), mac: mac) == mac, "a looped prompt loses")
+        precondition(Dictation.pick(cloud: "Thank you.", mac: "") == "", "silence stays silence")
+        precondition(Dictation.pick(cloud: "", mac: mac) == mac)
         precondition(Dictation.contextWords(name: "Noor Muhammad", fieldText: "ping Osama about Osama's v2.1 and the deploy") == ["Noor", "Muhammad", "Osama"],
                      "names from the field, once each; everyday words skipped")
         precondition(DictionaryLearning.distance("kitten", "sitting") == 3 && DictionaryLearning.distance("", "abc") == 3)

@@ -98,10 +98,13 @@ enum Provider: String, CaseIterable, Identifiable {
         }
     }
 
+    private static let testGroqURL = CommandLine.arguments.contains("--dictation-test") ? ProcessInfo.processInfo.environment["REWORD_TEST_GROQ_URL"] : nil
+
     var baseURL: String {
         switch self {
         case .gemini: "https://generativelanguage.googleapis.com/v1beta/openai/"
-        case .groq: "https://api.groq.com/openai/v1/"
+        // --dictation-test can point Groq somewhere unreachable, to test a VPN or a dropped connection.
+        case .groq: Self.testGroqURL ?? "https://api.groq.com/openai/v1/"
         case .openRouter: "https://openrouter.ai/api/v1/"
         case .custom: Settings.shared.customURL.hasSuffix("/") ? Settings.shared.customURL : Settings.shared.customURL + "/"
         }
@@ -232,7 +235,7 @@ final class Settings: ObservableObject {
 enum Keychain {
     // Dev runs (--live-test, --voice-test, --snapshot…) never touch the user's keys, not even to read:
     // a read from a differently signed binary makes macOS ask for the login password.
-    static var disabled = CommandLine.arguments.dropFirst().contains { $0.hasPrefix("--") }
+    static var disabled = !CommandLine.arguments.contains("--dictation-test") && CommandLine.arguments.dropFirst().contains { $0.hasPrefix("--") } // that one runs as the signed app
 
     private static func query(_ account: String) -> [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: "com.ripeseed.reword.ai", kSecAttrAccount: account]

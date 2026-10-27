@@ -72,7 +72,7 @@ final class Dictation {
                 let (mode, app, fieldText, audio) = (self.mode, self.app, self.fieldText, recording)
                 recording = nil
                 teardown()
-                if let audio { raw = await Self.cloudTranscript(audio.wav, fallback: raw, fieldText: fieldText) }
+                if let audio { raw = await Self.cloudTranscript(audio.wav, fallback: raw) }
                 await finish(raw, mode: mode, app: app, fieldText: fieldText, selection: selected, seconds: seconds)
             } catch {
                 teardown()
@@ -235,26 +235,33 @@ final class Dictation {
         }
     }
 
-    /// Groq's transcript of the recording, or the Mac's when Groq fails.
-    private static func cloudTranscript(_ audio: Data, fallback: String, fieldText: String?) async -> String {
+    /// Groq's transcript of the recording, or the Mac's when Groq fails or makes things up.
+    private static func cloudTranscript(_ audio: Data, fallback: String) async -> String {
         let settings = Settings.shared
-        let prompt = speechPrompt(words: Library.shared.words, name: settings.name, fieldText: fieldText)
+        let prompt = speechPrompt(words: Library.shared.words, name: settings.name)
         do {
             let text = try await Rewriter.transcribe(audio, filename: "speech.wav", prompt: prompt, language: settings.voiceLocale.hasPrefix("en") ? "en" : nil)
             Log.add("Cloud speech (\(settings.speechModel)) heard: \(text)")
-            return text.isEmpty ? fallback : text
+            let picked = pick(cloud: text, mac: fallback)
+            if picked != text { Log.add("Cloud speech didn't match what the Mac heard; typed the Mac's") }
+            return picked
         } catch {
             Log.add("Cloud speech failed, used the Mac's transcript: \(error.localizedDescription)")
             return fallback
         }
     }
 
-    /// What Whisper should expect, most recent last, as it reads the prompt as the text before the audio.
-    /// Kept under Whisper's 224-token prompt limit.
-    nonisolated static func speechPrompt(words: [String], name: String, fieldText: String?) -> String {
-        var parts = [name] + words.prefix(40)
-        if let fieldText, !fieldText.isEmpty { parts.append(String(fieldText.suffix(300))) }
-        return String(parts.filter { !$0.isEmpty }.joined(separator: ", ").suffix(800))
+    /// Spellings Whisper should expect, under its 224-token prompt limit. Not the text already in the field: Whisper
+    /// read that as speech and typed it again, many times over.
+    nonisolated static func speechPrompt(words: [String], name: String) -> String {
+        String(([name] + words.prefix(40)).filter { !$0.isEmpty }.joined(separator: ", ").prefix(800))
+    }
+
+    /// Whisper makes up text on silence and can loop its prompt. The Mac's recognizer doesn't, so it's the check:
+    /// nothing heard stays nothing, and a cloud transcript far longer than the Mac's is thrown away.
+    nonisolated static func pick(cloud: String, mac: String) -> String {
+        let words = { (text: String) in text.split(whereSeparator: \.isWhitespace).count }
+        return cloud.isEmpty || mac.isEmpty || words(cloud) > words(mac) * 3 / 2 + 4 ? mac : cloud
     }
 
     /// Names and terms already in the text box (capitalized, or with digits) plus the user's name, so the Mac's
