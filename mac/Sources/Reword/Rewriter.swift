@@ -176,7 +176,11 @@ final class Settings: ObservableObject {
     static let speechModels = [("whisper-large-v3-turbo", "Whisper v3 Turbo · fast"), ("whisper-large-v3", "Whisper v3 · most accurate")]
     /// Cloud speech uses the Groq key even when another service does the AI cleanup.
     var groqKey: String { provider == .groq ? apiKey : Keychain.read(Provider.groq.rawValue) }
-    var usesCloudSpeech: Bool { cloudSpeech && !offlineMode && !groqKey.trimmingCharacters(in: .whitespaces).isEmpty }
+    /// English only: on Urdu + English, Whisper garbled real speech or translated it into English (tested 2026-10-27),
+    /// while the Mac's recognizer got it right.
+    var usesCloudSpeech: Bool {
+        cloudSpeech && voiceLocale.hasPrefix("en") && !offlineMode && !groqKey.trimmingCharacters(in: .whitespaces).isEmpty
+    }
     /// What {name} types in snippets; empty uses the Mac account's full name.
     @Published var userName: String { didSet { defaults.set(userName, forKey: "userName") } }
     var name: String { userName.trimmingCharacters(in: .whitespaces).isEmpty ? NSFullUserName() : userName }
