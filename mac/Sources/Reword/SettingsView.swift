@@ -148,9 +148,9 @@ struct SettingsView: View {
                 }
                 .labelsHidden().fixedSize()
             }
-            FormRow(title: "Microphone") {
+            FormRow(title: "Microphone", detail: settings.micID == 0 ? "Uses the Mac's mic when AirPods are connected, so they keep full sound quality" : nil) {
                 Picker("Microphone", selection: $settings.micID) {
-                    Text("System default").tag(0)
+                    Text("Automatic").tag(0)
                     ForEach(microphones, id: \.id) { Text($0.name).tag($0.id) }
                 }
                 .labelsHidden().fixedSize()
@@ -381,10 +381,15 @@ struct LevelSlider: View {
 /// The "I speak" choice, on Home, in Get started and in Settings.
 struct LanguagePicker: View {
     @Binding var selection: String
+    @State private var offered: Set<String>? // nil until checked; Apple's list differs by Mac
 
     var body: some View {
         Picker("I speak", selection: $selection) {
-            ForEach(Dictation.languages, id: \.0) { Text($0.1).tag($0.0) }
+            ForEach(Dictation.languages, id: \.0) { code, name in
+                let missing = offered.map { !$0.contains(code) } ?? false
+                Text(missing ? "\(name) (not on this Mac)" : name).tag(code).selectionDisabled(missing)
+            }
         }
+        .task { offered = await Dictation.offeredLanguages() }
     }
 }

@@ -98,10 +98,13 @@ enum Provider: String, CaseIterable, Identifiable {
         }
     }
 
+    private static let testGroqURL = CommandLine.arguments.contains("--dictation-test") ? ProcessInfo.processInfo.environment["REWORD_TEST_GROQ_URL"] : nil
+
     var baseURL: String {
         switch self {
         case .gemini: "https://generativelanguage.googleapis.com/v1beta/openai/"
-        case .groq: "https://api.groq.com/openai/v1/"
+        // --dictation-test can point Groq somewhere unreachable, to test a VPN or a dropped connection.
+        case .groq: Self.testGroqURL ?? "https://api.groq.com/openai/v1/"
         case .openRouter: "https://openrouter.ai/api/v1/"
         case .custom: Settings.shared.customURL.hasSuffix("/") ? Settings.shared.customURL : Settings.shared.customURL + "/"
         }
@@ -166,12 +169,12 @@ final class Settings: ObservableObject {
         let cycle: [Script?] = [nil, .romanUrdu, .urdu, .english]
         return cycle[((cycle.firstIndex(of: script) ?? 0) + 1) % cycle.count]
     }
-    /// A Monday notification with last week's numbers. Off until the user turns it on.
     /// What {name} types in snippets; empty uses the Mac account's full name.
     @Published var userName: String { didSet { defaults.set(userName, forKey: "userName") } }
     var name: String { userName.trimmingCharacters(in: .whitespaces).isEmpty ? NSFullUserName() : userName }
     /// The medal animation when an award is earned.
     @Published var celebrate: Bool { didSet { defaults.set(celebrate, forKey: "celebrate") } }
+    /// A Monday notification with last week's numbers. Off until the user turns it on.
     @Published var weeklyRecap: Bool { didSet { defaults.set(weeklyRecap, forKey: "weeklyRecap") } }
     @Published var dictationKey: DictationKey { didSet { defaults.set(dictationKey.rawValue, forKey: "dictationKey") } }
     /// Tap to start and tap again to stop, instead of holding the key while talking.
@@ -223,7 +226,7 @@ final class Settings: ObservableObject {
 enum Keychain {
     // Dev runs (--live-test, --voice-test, --snapshot…) never touch the user's keys, not even to read:
     // a read from a differently signed binary makes macOS ask for the login password.
-    static var disabled = CommandLine.arguments.dropFirst().contains { $0.hasPrefix("--") }
+    static var disabled = !CommandLine.arguments.contains("--dictation-test") && CommandLine.arguments.dropFirst().contains { $0.hasPrefix("--") } // that one runs as the signed app
 
     private static func query(_ account: String) -> [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: "com.ripeseed.reword.ai", kSecAttrAccount: account]
