@@ -551,6 +551,7 @@ enum Cleanup {
     }
 
     static func run(_ raw: String, app: String, fieldText: String?) async -> String {
+        let raw = slashes(raw)
         let quick = quickClean(raw, coding: Library.isCodingApp(app))
         guard Settings.shared.cleanUpVoice else { return quick }
         var style = Library.shared.style(for: app)
@@ -600,6 +601,13 @@ enum Cleanup {
         }
         Log.add("Cleanup: typed the plain transcript")
         return quick // the plain transcript beats losing what they said
+    }
+
+    /// A spoken slash between two words, in any app: "release forward slash 1.0.7" is release/1.0.7. Apple's
+    /// recognizer often writes it half done, "release forward/1.0.7". Before this only coding apps got it, so TextEdit
+    /// and chats kept "forward slash".
+    nonisolated static func slashes(_ text: String) -> String {
+        text.replacingOccurrences(of: #"(?i)(\S)\s+forward(?:\s+slash\b|\s*/)\s*(?=\S)"#, with: "$1/", options: .regularExpression)
     }
 
     /// How long to wait for the AI cleanup: 2 s, plus a little per word for long dictations.

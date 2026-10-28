@@ -397,6 +397,9 @@ enum SelfTest {
         precondition(Cleanup.quickClean("check out release forward slash one.0.seven", coding: true) == "check out release/1.0.7")
         precondition(Cleanup.quickClean("one.5 apples", coding: false) == "One.5 apples", "only in coding apps")
         precondition(Cleanup.quickClean("go to the forward slash", coding: false) == "Go to the forward slash", "only in coding apps")
+        precondition(Cleanup.slashes("about the release forward slash 1.0.7 tomorrow") == "about the release/1.0.7 tomorrow")
+        precondition(Cleanup.slashes("about the release forward/1.0.7 tomorrow") == "about the release/1.0.7 tomorrow", "Apple's half-done slash")
+        precondition(Cleanup.slashes("move forward slowly, then go to the forward slash") == "move forward slowly, then go to the forward slash", "not a slash")
         let rambling = "so the plan for tomorrow is that we meet the client at ten and then we review the deck together before lunch"
         precondition(Cleanup.tidy("Meeting at ten.", raw: rambling) == nil, "a summary is refused")
         precondition(Cleanup.tidy("Meet at ten.", raw: rambling + " scratch that meet at ten") != nil, "take-backs may shorten")
