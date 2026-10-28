@@ -167,7 +167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     /// Dev tool: `Reword.app/Contents/MacOS/Reword --dictation-test [audio]` runs real dictations from the mic without fn,
     /// then quits. Alone, each is cancelled after 2 s (nothing typed, saved or sent). With an audio file, it's played
     /// through the speakers while the mic listens, and the dictation finishes normally: typed into the focused app,
-    /// saved, sent to Groq if Cloud speech is on, and watched for fixes.
+    /// saved, and watched for fixes.
     private static func dictationTest() async {
         let args = CommandLine.arguments, audio = args.firstIndex(of: "--dictation-test").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
         for round in 1...3 {
@@ -188,7 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 Dictation.shared.cancel(quietly: true)
                 try? await Task.sleep(for: .seconds(2))
             }
-            print("round \(round) ok, cloud speech \(Settings.shared.usesCloudSpeech ? "on" : "off")")
+            print("round \(round) ok")
         }
         if args.contains("--overlap") { try? await Task.sleep(for: .seconds(70)) } // let hung requests time out here
         print("done")
@@ -363,19 +363,6 @@ enum SelfTest {
         precondition(Dictation.fallbacks(for: "hi-IN") == ["hi-IN", "ur-IN", "mul-IN", "en-IN", "en-US"], "Hindi falls back to Urdu first")
         precondition(Dictation.fallbacks(for: "en-US") == ["en-US", "en-IN"])
         precondition(Cleanup.deadline(words: 50) == 2.75 && Cleanup.deadline(words: 200) == 5, "longer dictations may wait longer")
-        let wav = Recording.wav(Data(count: 6), sampleRate: 16_000)
-        precondition(wav.count == 50 && wav.prefix(4) == Data("RIFF".utf8) && wav[24..<28] == Data([0x80, 0x3E, 0, 0]), "WAV header, 16 kHz")
-        precondition(Dictation.speechPrompt(words: ["RipeSeed"], name: "Noor") == "Noor, RipeSeed")
-        precondition(Dictation.speechPrompt(words: Array(repeating: "Kubernetes", count: 99), name: "").count <= 800)
-        let mac = "Schedule the meeting with Ofmed about the release tomorrow"
-        precondition(Dictation.pick(cloud: "Schedule the meeting with Ahmad about the release tomorrow.", mac: mac).contains("Ahmad"), "cloud wins")
-        precondition(Dictation.pick(cloud: Array(repeating: mac, count: 4).joined(separator: ". "), mac: mac) == mac, "a looped prompt loses")
-        precondition(Dictation.pick(cloud: "Thank you.", mac: "") == "", "silence stays silence")
-        precondition(Dictation.pick(cloud: "", mac: mac) == mac)
-        precondition(Dictation.pick(cloud: "भाई कल की मीटिंग है", mac: "bhai kal ki meeting hai") == "bhai kal ki meeting hai", "Hindi script for Roman Urdu loses")
-        precondition(Dictation.pick(cloud: "بھائی کل کی میٹنگ ہے", mac: "bhai kal ki meeting hai", urduScript: true).hasPrefix("بھائی"), "Urdu script when asked for")
-        precondition(Dictation.pick(cloud: "भाई कल की मीटिंग है", mac: "bhai kal ki meeting hai", urduScript: true) == "bhai kal ki meeting hai", "never Hindi script")
-        precondition(Dictation.speechPrompt(words: ["RipeSeed"], name: "Noor", style: .romanUrdu).hasSuffix("dunga. Noor, RipeSeed"))
         precondition(Dictation.contextWords(name: "Noor Muhammad", fieldText: "ping Osama about Osama's v2.1 and the deploy") == ["Noor", "Muhammad", "Osama"],
                      "names from the field, once each; everyday words skipped")
         precondition(DictionaryLearning.distance("kitten", "sitting") == 3 && DictionaryLearning.distance("", "abc") == 3)
@@ -389,8 +376,9 @@ enum SelfTest {
         let light = Cleanup.instructions(app: "Notes", style: nil, words: [], fieldText: nil, level: .light)
         precondition(!light.contains("takes back") && light.contains("Never summarize"), "light keeps every word")
         precondition(Cleanup.instructions(app: "Notes", style: nil, words: [], fieldText: nil).contains("takes back"), "balanced fixes take-backs")
-        precondition(Cleanup.instructions(app: "Cursor", style: nil, words: [], fieldText: nil).contains("release/1.0.7"), "coding apps")
-        precondition(!Cleanup.instructions(app: "Mail", style: nil, words: [], fieldText: nil).contains("release/1.0.7"))
+        precondition(Cleanup.instructions(app: "Cursor", style: nil, words: [], fieldText: nil).contains("\"forward slash\" /"), "coding apps")
+        precondition(!Cleanup.instructions(app: "Mail", style: nil, words: [], fieldText: nil).contains("\"forward slash\" /"))
+        precondition(Cleanup.instructions(app: "TextEdit", style: nil, words: [], fieldText: nil, level: .polished).contains("release/1.0.7"), "paths kept in every app")
         precondition(Library.isCodingApp("Terminal") && Library.isCodingApp("Code") && !Library.isCodingApp("WhatsApp"))
         precondition(Cleanup.quickClean("git checkout release forward slash 1 point 0 point 7", coding: true) == "git checkout release/1.0.7")
         precondition(Cleanup.quickClean("open readme dot md and my underscore var", coding: true) == "open readme.md and my_var")
@@ -485,22 +473,9 @@ if let index = CommandLine.arguments.firstIndex(of: "--transcribe"), index + 2 <
         var start = Date()
         let raw = (try? await Dictation.transcribe(file: URL(fileURLWithPath: args[index + 1]), locale: args[index + 2])) ?? "(failed)"
         print(String(format: "heard (%.1fs): ", Date().timeIntervalSince(start)) + raw)
-        // Cloud speech sends Recording's WAV: rebuild it from the file as dictation would, and check the Mac hears it too.
-        let wav = try! await Recording.from(file: URL(fileURLWithPath: args[index + 1]), format: Dictation.shared.prepare())
-        let copy = FileManager.default.temporaryDirectory.appendingPathComponent("reword-check.wav")
-        try! wav.write(to: copy)
-        print("recording heard: " + ((try? await Dictation.transcribe(file: copy, locale: args[index + 2])) ?? "(failed)"))
-        try? FileManager.default.removeItem(at: copy)
-        // With REWORD_TEST_KEY for Groq, cloud speech hears it too, through the app's own path (hint, script check);
-        // the Keychain is never read here.
-        var heard = raw
-        if useTestKey(), Settings.shared.provider == .groq {
-            start = Date()
-            heard = await Dictation.cloudTranscript(wav, fallback: raw)
-            print(String(format: "cloud picked (%.1fs): ", Date().timeIntervalSince(start)) + heard)
-        }
+        _ = useTestKey() // with REWORD_TEST_KEY the AI cleanup runs too; the Keychain is never read here
         start = Date()
-        let typed = await Cleanup.run(heard, app: index + 3 < args.count ? args[index + 3] : "Notes", fieldText: nil)
+        let typed = await Cleanup.run(raw, app: index + 3 < args.count ? args[index + 3] : "Notes", fieldText: nil)
         print(String(format: "typed (%.1fs): ", Date().timeIntervalSince(start)) + typed)
         exit(0)
     }
