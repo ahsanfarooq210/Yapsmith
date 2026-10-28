@@ -26,14 +26,15 @@ enum HUD {
         set { UserDefaults.standard.set(newValue.rawValue, forKey: "pillEdge") }
     }
 
-    static func show(_ text: String, _ style: Style) {
+    /// `onClick`: a click runs it instead of dragging, and the pill stays long enough to reach (an undo).
+    static func show(_ text: String, _ style: Style, onClick: (() -> Void)? = nil) {
         if style == .error { Log.add("Error shown: \(text)") }
         let seconds: Double? = switch style {
         case .progress: nil // stays until something replaces it
         case .done: 1.5
         case .error: 2.5
         }
-        present(.message(text, style), hideAfter: seconds)
+        present(.message(text, style), hideAfter: onClick == nil ? seconds : 4, onClick: onClick)
     }
 
     /// While dictating: the waveform, plus the timer, the hands-free hint or the command prompt.
@@ -59,9 +60,9 @@ enum HUD {
         present(.rest, hideAfter: nil)
     }
 
-    private static func present(_ content: Pill.Content, hideAfter seconds: Double?) {
+    private static func present(_ content: Pill.Content, hideAfter seconds: Double?, onClick: (() -> Void)? = nil) {
         let resting = if case .rest = content { true } else { false }
-        place(DragView(NSHostingView(rootView: Pill(content: content, edge: edge, meter: .shared))), hideAfter: seconds, resting: resting)
+        place(DragView(NSHostingView(rootView: Pill(content: content, edge: edge, meter: .shared)), onClick: onClick), hideAfter: seconds, resting: resting)
     }
 
     private static func place(_ view: DragView, hideAfter seconds: Double?, resting: Bool = false) {

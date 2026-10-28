@@ -73,6 +73,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         Task { await watchForUpdates() }
         Task { await sendWeeklyRecaps() }
 
+        if CommandLine.arguments.contains("--dictation-test") {
+            Task { await Self.dictationTest() }
+            return
+        }
         if CommandLine.arguments.contains("--tap-test") {
             Task { await Self.tapTest() }
             return
@@ -158,6 +162,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             }
             try? await Task.sleep(for: .seconds(3600))
         }
+    }
+
+    /// Dev tool: `Reword.app/Contents/MacOS/Reword --dictation-test [audio]` runs real dictations from the mic without fn,
+    /// then quits. Alone, each is cancelled after 2 s (nothing typed, saved or sent). With an audio file, it's played
+    /// through the speakers while the mic listens, and the dictation finishes normally: typed into the focused app,
+    /// saved, and watched for fixes.
+    private static func dictationTest() async {
+        let args = CommandLine.arguments, audio = args.firstIndex(of: "--dictation-test").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
+        for round in 1...3 {
+            Dictation.shared.start(.dictate)
+            try? await Task.sleep(for: .seconds(1))
+            if let audio {
+                let player = Process()
+                player.executableURL = URL(fileURLWithPath: "/usr/bin/afplay")
+                player.arguments = [audio]
+                try? player.run()
+                while player.isRunning { try? await Task.sleep(for: .milliseconds(100)) }
+                Dictation.shared.stop()
+                for _ in 0..<200 where Dictation.shared.isActive { try? await Task.sleep(for: .milliseconds(100)) }
+                print("round \(round): stopped, still active: \(Dictation.shared.isActive)")
+                // --overlap: start the next one at once, while Groq still has this one (as with a slow VPN).
+                try? await Task.sleep(for: .seconds(args.contains("--overlap") ? 0.1 : 6)) // the paste, and some of the fix watching
+            } else {
+                Dictation.shared.cancel(quietly: true)
+                try? await Task.sleep(for: .seconds(2))
+            }
+            print("round \(round) ok")
+        }
+        if args.contains("--overlap") { try? await Task.sleep(for: .seconds(70)) } // let hung requests time out here
+        print("done")
+        exit(0)
     }
 
     /// Dev tool: `Reword.app/Contents/MacOS/Reword --tap-test` forces AVAudioEngine's tap exception (a second tap on the
@@ -308,13 +343,28 @@ enum SelfTest {
         precondition(Rewriter.better("openai/gpt-oss-120b", than: "qwen/qwen3.8-27b", .groq), "preferred family first")
         precondition(Cleanup.needsAI("I am looking, sorry, it's still loading", style: nil, locale: "en-US"), "cue followed by a comma")
         precondition(Cleanup.needsAI("kal milte hain. Nahi nahi, parson", style: nil, locale: "ur-IN"))
-        let said = "Meeting with Ahmed tomorrow"
-        precondition(DictionaryLearning.correction(pasted: said, before: "Hi team.", after: "Hi team. Meeting with Ahmad tomorrow") == "Ahmad")
-        precondition(DictionaryLearning.correction(pasted: "call iphone support", before: "", after: "call iPhone support") == "iPhone", "case fix")
-        precondition(DictionaryLearning.correction(pasted: said, before: "", after: "Meeting with Ahm tomorrow") == nil, "still typing")
-        precondition(DictionaryLearning.correction(pasted: said, before: "", after: "Let's skip the meeting") == nil, "a rewrite, not a fix")
-        precondition(DictionaryLearning.correction(pasted: said, before: "", after: "Meeting with Ahmad tomorrow and Sara") == nil, "more typed")
-        precondition(DictionaryLearning.correction(pasted: said, before: "", after: "Meeting with Bilal tomorrow") == nil, "a different name")
+        let common: Set = ["meeting", "with", "tomorrow", "about", "call", "support", "let's", "skip", "the", "and", "hi", "team",
+                           "their", "there", "is", "a", "plan"]
+        let fixes = { (from: String, to: String, known: [String]) in
+            DictionaryLearning.corrections(from: from, to: to, known: known, isWord: { common.contains($0.lowercased()) })
+        }
+        let said = "Hi team. Meeting with Ahmed tomorrow"
+        precondition(fixes(said, "Hi team. Meeting with Ahmad tomorrow", []) == ["Ahmad"])
+        precondition(fixes("call iphone support", "call iPhone support", []) == ["iPhone"], "case fix")
+        precondition(fixes(said, "Hi team. Meeting with Ahm tomorrow", []).isEmpty, "still typing")
+        precondition(fixes(said, "Let's skip the meeting", []).isEmpty, "a rewrite, not a fix")
+        precondition(fixes(said, "Hi team. Meeting with Ahmad tomorrow and Sara", []) == ["Ahmad"], "typing more doesn't count")
+        precondition(fixes(said, "Hi team. Meeting with Bilal tomorrow", []).isEmpty, "a different name")
+        precondition(fixes("Meeting Ahmed about cuber nettys and ripe seed", "Meeting Ahmad about Kubernetes and RipeSeed", ["ahmad"])
+                     == ["Kubernetes", "RipeSeed"], "several fixes at once, known words skipped")
+        precondition(fixes(said, "Hi team. Meeting with Ahmad tomorrow.", []) == ["Ahmad"], "punctuation isn't a fix")
+        precondition(fixes("their is a plan", "there is a plan", []).isEmpty, "a grammar fix, not a term")
+        precondition(fixes("about the release form.", "about the release form.Ke Barah", []).isEmpty, "the next dictation glued on")
+        precondition(Dictation.fallbacks(for: "hi-IN") == ["hi-IN", "ur-IN", "mul-IN", "en-IN", "en-US"], "Hindi falls back to Urdu first")
+        precondition(Dictation.fallbacks(for: "en-US") == ["en-US", "en-IN"])
+        precondition(Cleanup.deadline(words: 50) == 2.75 && Cleanup.deadline(words: 200) == 5, "longer dictations may wait longer")
+        precondition(Dictation.contextWords(name: "Noor Muhammad", fieldText: "ping Osama about Osama's v2.1 and the deploy") == ["Noor", "Muhammad", "Osama"],
+                     "names from the field, once each; everyday words skipped")
         precondition(DictionaryLearning.distance("kitten", "sitting") == 3 && DictionaryLearning.distance("", "abc") == 3)
         precondition(WordDiff.diff("hello there", "Hello there.").allSatisfy { $0.change == .same }, "case and punctuation aren't changes")
         precondition(WordDiff.diff("kal 5 baje", "Kal 6 baje.").map(\.change) == [.same, .removed, .added, .same])
@@ -326,14 +376,18 @@ enum SelfTest {
         let light = Cleanup.instructions(app: "Notes", style: nil, words: [], fieldText: nil, level: .light)
         precondition(!light.contains("takes back") && light.contains("Never summarize"), "light keeps every word")
         precondition(Cleanup.instructions(app: "Notes", style: nil, words: [], fieldText: nil).contains("takes back"), "balanced fixes take-backs")
-        precondition(Cleanup.instructions(app: "Cursor", style: nil, words: [], fieldText: nil).contains("release/1.0.7"), "coding apps")
-        precondition(!Cleanup.instructions(app: "Mail", style: nil, words: [], fieldText: nil).contains("release/1.0.7"))
+        precondition(Cleanup.instructions(app: "Cursor", style: nil, words: [], fieldText: nil).contains("\"forward slash\" /"), "coding apps")
+        precondition(!Cleanup.instructions(app: "Mail", style: nil, words: [], fieldText: nil).contains("\"forward slash\" /"))
+        precondition(Cleanup.instructions(app: "TextEdit", style: nil, words: [], fieldText: nil, level: .polished).contains("release/1.0.7"), "paths kept in every app")
         precondition(Library.isCodingApp("Terminal") && Library.isCodingApp("Code") && !Library.isCodingApp("WhatsApp"))
         precondition(Cleanup.quickClean("git checkout release forward slash 1 point 0 point 7", coding: true) == "git checkout release/1.0.7")
         precondition(Cleanup.quickClean("open readme dot md and my underscore var", coding: true) == "open readme.md and my_var")
         precondition(Cleanup.quickClean("check out release forward slash one.0.seven", coding: true) == "check out release/1.0.7")
         precondition(Cleanup.quickClean("one.5 apples", coding: false) == "One.5 apples", "only in coding apps")
         precondition(Cleanup.quickClean("go to the forward slash", coding: false) == "Go to the forward slash", "only in coding apps")
+        precondition(Cleanup.slashes("about the release forward slash 1.0.7 tomorrow") == "about the release/1.0.7 tomorrow")
+        precondition(Cleanup.slashes("about the release forward/1.0.7 tomorrow") == "about the release/1.0.7 tomorrow", "Apple's half-done slash")
+        precondition(Cleanup.slashes("move forward slowly, then go to the forward slash") == "move forward slowly, then go to the forward slash", "not a slash")
         let rambling = "so the plan for tomorrow is that we meet the client at ten and then we review the deck together before lunch"
         precondition(Cleanup.tidy("Meeting at ten.", raw: rambling) == nil, "a summary is refused")
         precondition(Cleanup.tidy("Meet at ten.", raw: rambling + " scratch that meet at ten") != nil, "take-backs may shorten")
@@ -419,6 +473,7 @@ if let index = CommandLine.arguments.firstIndex(of: "--transcribe"), index + 2 <
         var start = Date()
         let raw = (try? await Dictation.transcribe(file: URL(fileURLWithPath: args[index + 1]), locale: args[index + 2])) ?? "(failed)"
         print(String(format: "heard (%.1fs): ", Date().timeIntervalSince(start)) + raw)
+        _ = useTestKey() // with REWORD_TEST_KEY the AI cleanup runs too; the Keychain is never read here
         start = Date()
         let typed = await Cleanup.run(raw, app: index + 3 < args.count ? args[index + 3] : "Notes", fieldText: nil)
         print(String(format: "typed (%.1fs): ", Date().timeIntervalSince(start)) + typed)
