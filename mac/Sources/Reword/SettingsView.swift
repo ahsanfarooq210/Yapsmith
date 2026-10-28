@@ -148,24 +148,12 @@ struct SettingsView: View {
                 }
                 .labelsHidden().fixedSize()
             }
-            FormRow(title: "Microphone") {
+            FormRow(title: "Microphone", detail: settings.micID == 0 ? "Uses the Mac's mic when AirPods are connected, so they keep full sound quality" : nil) {
                 Picker("Microphone", selection: $settings.micID) {
-                    Text("System default").tag(0)
+                    Text("Automatic").tag(0)
                     ForEach(microphones, id: \.id) { Text($0.name).tag($0.id) }
                 }
                 .labelsHidden().fixedSize()
-            }
-            FormRow(title: "Cloud speech (Groq)", detail: "Your voice is sent to Groq to be written down. Often better with names and mixed Urdu and English") {
-                Toggle("Cloud speech (Groq)", isOn: $settings.cloudSpeech).toggleStyle(.switch).labelsHidden()
-            }
-            if settings.cloudSpeech {
-                FormRow(title: "Speech model", detail: settings.offlineMode ? "Off while Offline mode is on"
-                        : settings.groqKey.isEmpty ? "Add a Groq key in Settings › AI to use this" : "If Groq can't be reached, the Mac writes it down instead") {
-                    Picker("Speech model", selection: $settings.speechModel) {
-                        ForEach(Settings.speechModels, id: \.0) { Text($0.1).tag($0.0) }
-                    }
-                    .labelsHidden().fixedSize()
-                }
             }
             FormRow(title: "Whisper mode", detail: "Boosts a quiet voice, for open offices") {
                 Toggle("Whisper mode", isOn: $settings.boostQuietVoice).toggleStyle(.switch).labelsHidden()
@@ -393,10 +381,15 @@ struct LevelSlider: View {
 /// The "I speak" choice, on Home, in Get started and in Settings.
 struct LanguagePicker: View {
     @Binding var selection: String
+    @State private var offered: Set<String>? // nil until checked; Apple's list differs by Mac
 
     var body: some View {
         Picker("I speak", selection: $selection) {
-            ForEach(Dictation.languages, id: \.0) { Text($0.1).tag($0.0) }
+            ForEach(Dictation.languages, id: \.0) { code, name in
+                let missing = offered.map { !$0.contains(code) } ?? false
+                Text(missing ? "\(name) (not on this Mac)" : name).tag(code).selectionDisabled(missing)
+            }
         }
+        .task { offered = await Dictation.offeredLanguages() }
     }
 }

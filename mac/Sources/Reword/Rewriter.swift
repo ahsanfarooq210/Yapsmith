@@ -169,19 +169,12 @@ final class Settings: ObservableObject {
         let cycle: [Script?] = [nil, .romanUrdu, .urdu, .english]
         return cycle[((cycle.firstIndex(of: script) ?? 0) + 1) % cycle.count]
     }
-    /// A Monday notification with last week's numbers. Off until the user turns it on.
-    /// Groq writes down what was said instead of the Mac's recognizer: the audio leaves the Mac. Off until turned on.
-    @Published var cloudSpeech: Bool { didSet { defaults.set(cloudSpeech, forKey: "cloudSpeech") } }
-    @Published var speechModel: String { didSet { defaults.set(speechModel, forKey: "speechModel") } }
-    static let speechModels = [("whisper-large-v3-turbo", "Whisper v3 Turbo · fast"), ("whisper-large-v3", "Whisper v3 · most accurate")]
-    /// Cloud speech uses the Groq key even when another service does the AI cleanup.
-    var groqKey: String { provider == .groq ? apiKey : Keychain.read(Provider.groq.rawValue) }
-    var usesCloudSpeech: Bool { cloudSpeech && !offlineMode && !groqKey.trimmingCharacters(in: .whitespaces).isEmpty }
     /// What {name} types in snippets; empty uses the Mac account's full name.
     @Published var userName: String { didSet { defaults.set(userName, forKey: "userName") } }
     var name: String { userName.trimmingCharacters(in: .whitespaces).isEmpty ? NSFullUserName() : userName }
     /// The medal animation when an award is earned.
     @Published var celebrate: Bool { didSet { defaults.set(celebrate, forKey: "celebrate") } }
+    /// A Monday notification with last week's numbers. Off until the user turns it on.
     @Published var weeklyRecap: Bool { didSet { defaults.set(weeklyRecap, forKey: "weeklyRecap") } }
     @Published var dictationKey: DictationKey { didSet { defaults.set(dictationKey.rawValue, forKey: "dictationKey") } }
     /// Tap to start and tap again to stop, instead of holding the key while talking.
@@ -226,8 +219,6 @@ final class Settings: ObservableObject {
         weeklyRecap = defaults.bool(forKey: "weeklyRecap")
         celebrate = defaults.object(forKey: "celebrate") as? Bool ?? true
         userName = defaults.string(forKey: "userName") ?? ""
-        cloudSpeech = defaults.bool(forKey: "cloudSpeech")
-        speechModel = defaults.string(forKey: "speechModel") ?? Self.speechModels[0].0
     }
 }
 
@@ -358,26 +349,6 @@ enum Rewriter {
             throw RewordError(message: "\(provider.name) sent back nothing. Try again, or pick another model in Settings › AI.")
         }
         return output
-    }
-
-    /// Cloud speech: Groq's Whisper writes down a recording. `prompt` is context it should expect (names, terms,
-    /// the text before the cursor); `language` nil lets Whisper tell, for mixed Urdu and English.
-    static func transcribe(_ audio: Data, filename: String, prompt: String, language: String?) async throws -> String {
-        let settings = Settings.shared, boundary = UUID().uuidString
-        var request = authorized(URL(string: Provider.groq.baseURL + "audio/transcriptions")!, key: settings.groqKey, timeout: 20)
-        request.httpMethod = "POST"
-        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-        var body = Data()
-        var fields = ["model": settings.speechModel, "response_format": "json", "temperature": "0", "prompt": prompt]
-        fields["language"] = language
-        for (name, value) in fields {
-            body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".utf8))
-        }
-        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(filename)\"\r\n\r\n".utf8))
-        body.append(audio)
-        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
-        request.httpBody = body
-        return ((try await send(request, provider: .groq))["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Offline mode's model: Apple's, on this Mac. Slower and simpler than the cloud, but nothing leaves the Mac.

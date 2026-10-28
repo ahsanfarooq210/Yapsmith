@@ -29,6 +29,26 @@ enum Microphones {
             return (Int(id), (name?.takeRetainedValue() as String?) ?? "Microphone \(id)")
         }
     }
+
+    private static func transport(_ id: AudioObjectID) -> UInt32 {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyTransportType, mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var transport: UInt32 = 0, size = UInt32(MemoryLayout<UInt32>.size)
+        AudioObjectGetPropertyData(id, &address, 0, nil, &size, &transport)
+        return transport
+    }
+
+    /// Automatic: the Mac's own mic when the default input is Bluetooth (AirPods). Opening a Bluetooth mic drops the
+    /// headset to call quality (16 kHz, muffled playback) and the switch cuts off the first words. nil: the default is fine.
+    static func automatic() -> Int? {
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice, mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var input = AudioObjectID(0), size = UInt32(MemoryLayout<AudioObjectID>.size)
+        AudioObjectGetPropertyData(system, &address, 0, nil, &size, &input)
+        guard [kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE].contains(transport(input)) else { return nil }
+        return all().first { transport(AudioObjectID($0.id)) == kAudioDeviceTransportTypeBuiltIn }?.id
+    }
 }
 
 /// Hold fn to dictate, double-tap fn for hands-free, fn + ⌃ for a voice command. Speech stays on the Mac (SpeechAnalyzer).
@@ -37,7 +57,7 @@ final class Dictation {
     static let shared = Dictation()
     /// Held fn, double-tapped fn (keeps listening until fn again), or fn + ⌃ with text selected.
     enum Mode { case dictate, handsFree, command }
-    static let languages = [("ur-IN", "Urdu + English"), ("en-US", "English"), ("en-IN", "English (India)"), ("hi-IN", "Hindi")]
+    nonisolated static let languages = [("ur-IN", "Urdu + English"), ("en-US", "English"), ("en-IN", "English (India)"), ("hi-IN", "Hindi")]
 
     private(set) var isActive = false
     private var mode = Mode.dictate
@@ -50,7 +70,6 @@ final class Dictation {
     private var startedAt = Date()
     private var app = ""
     private var fieldText: String?
-    private var recording: Recording? // cloud speech: the audio, in memory only until Groq has it
 
     func start(_ mode: Mode) {
         guard !isActive else { return }
@@ -64,16 +83,15 @@ final class Dictation {
             await starting?.value
             guard isActive, let analyzer else { return }
             stopAudio()
+            Log.add("Stopped listening") // to "Heard" is the recognizer finishing; to "Typed" is cleanup and paste
             HUD.show("Writing…", .progress)
             do {
                 try await analyzer.finalizeAndFinishThroughEndOfInput()
-                var raw = (try await transcript?.value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let raw = (try await transcript?.value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 let seconds = Date().timeIntervalSince(startedAt)
                 let selected = await selection?.value
-                let (mode, app, fieldText, audio) = (self.mode, self.app, self.fieldText, recording)
-                recording = nil
+                let (mode, app, fieldText) = (self.mode, self.app, self.fieldText)
                 teardown()
-                if let audio { raw = await Self.cloudTranscript(audio.wav, fallback: raw) }
                 await finish(raw, mode: mode, app: app, fieldText: fieldText, selection: selected, seconds: seconds)
             } catch {
                 teardown()
@@ -109,7 +127,7 @@ final class Dictation {
         do {
             try await startRecognizer()
             startedAt = Date()
-            Log.add("Listening: \(mode), \(Settings.shared.voiceLocale), in \(app)")
+            Log.add("Listening: \(mode), \(listening), in \(app)")
             HUD.listen(mode, since: startedAt)
         } catch {
             stopAudio()
@@ -120,23 +138,72 @@ final class Dictation {
 
     private var readyFormats: [String: AVAudioFormat] = [:]
 
+    /// The language actually listened in: the chosen one, or the closest one this Mac has.
+    private(set) var listening = Settings.shared.voiceLocale
+    private var resolved: [String: String] = [:] // chosen language → the one in use
+    private var warned: Set<String> = []
+
+    nonisolated static func name(_ code: String) -> String {
+        languages.first { $0.0 == code }?.1 ?? (code == "mul-IN" ? "Indian languages" : code)
+    }
+
+    /// Languages to try, the chosen one first. Apple's list differs by Mac and macOS version: asking for one it lacks
+    /// fails with "unable to reserve unsupported locale", and a model can fail to download ("asset unavailable").
+    nonisolated static func fallbacks(for code: String) -> [String] {
+        let indic = ["ur-IN", "hi-IN", "mul-IN"]
+        return ([code] + (indic.contains(code) ? indic : []) + ["en-IN", "en-US"]).reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+    }
+
+    /// The languages from `languages` this Mac offers, for Settings.
+    static func offeredLanguages() async -> Set<String> {
+        var offered: Set<String> = []
+        for (code, _) in languages where await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: code)) != nil { offered.insert(code) }
+        return offered
+    }
+
     /// Installs the language model if needed and caches its audio format, so an fn press starts recording at once.
+    /// Falls back along `fallbacks` when this Mac doesn't offer the chosen language or can't download it.
     @discardableResult
     func prepare() async throws -> AVAudioFormat {
-        let code = Settings.shared.voiceLocale
+        let chosen = Settings.shared.voiceLocale
+        if let code = resolved[chosen], let format = readyFormats[code] {
+            listening = code
+            return format
+        }
+        var failure: Error?
+        for code in Self.fallbacks(for: chosen) {
+            guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: code)) else {
+                Log.add("No \(code) speech model on this Mac")
+                continue
+            }
+            do {
+                let format = try await install(locale, code: code)
+                resolved[chosen] = code
+                listening = code
+                if code != chosen, warned.insert(chosen).inserted {
+                    Log.add("Listening in \(code) instead of \(chosen)")
+                    HUD.show("\(Self.name(chosen)) isn't available on this Mac. Using \(Self.name(code)).", .error)
+                }
+                return format
+            } catch {
+                failure = error
+                Log.add("The \(code) speech model couldn't be installed: \(error.localizedDescription)")
+            }
+        }
+        HUD.show("Couldn't get a speech model. Check your internet connection and try again.", .error)
+        throw failure ?? RewordError(message: "Speech recognition isn't available on this Mac.")
+    }
+
+    private func install(_ locale: Locale, code: String) async throws -> AVAudioFormat {
         if let format = readyFormats[code] { return format }
-        let transcriber = SpeechTranscriber(locale: Locale(identifier: code), preset: .transcription)
+        let transcriber = SpeechTranscriber(locale: locale, preset: .transcription)
         // nil when the model for this language is already on the Mac.
         if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
-            let name = Self.languages.first { $0.0 == code }?.1 ?? code
-            HUD.show("Downloading the \(name) speech model, one time…", .progress)
+            HUD.show("Downloading the \(Self.name(code)) speech model, one time…", .progress)
             Log.add("Downloading speech model: \(code)")
-            do { try await request.downloadAndInstall() } catch {
-                HUD.show("Couldn't download the \(name) speech model. Check your internet connection.", .error)
-                throw error
-            }
+            try await request.downloadAndInstall()
             // A progress pill stays up until replaced; at launch nothing else would replace it.
-            HUD.show("\(name) speech model is ready", .done)
+            HUD.show("\(Self.name(code)) speech model is ready", .done)
         }
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
             throw RewordError(message: "Speech recognition isn't available on this Mac.")
@@ -150,7 +217,8 @@ final class Dictation {
         // Mic first: audio waits in the stream while the analyzer starts, so the first words aren't cut off.
         let (stream, continuation) = AsyncStream.makeStream(of: AnalyzerInput.self)
         let engine = AVAudioEngine()
-        let mic = Settings.shared.micID
+        let mic = Settings.shared.micID != 0 ? Settings.shared.micID : Microphones.automatic() ?? 0
+        if Settings.shared.micID == 0, mic != 0 { Log.add("Bluetooth mic is the default; listening with the Mac's built-in mic") }
         // A picked mic that's gone (AirPods put away) must not be set: the input is left with no device, so no audio
         // arrives and the dictation never finishes.
         if mic != 0, Microphones.all().contains(where: { $0.id == mic }) {
@@ -160,22 +228,25 @@ final class Dictation {
         } else if mic != 0 {
             Log.add("The microphone picked in Settings (\(mic)) isn't connected; using the default")
         }
-        // Cloud speech records alongside the Mac's recognizer, which stays the fallback.
-        recording = Settings.shared.usesCloudSpeech ? Recording(sampleRate: format.sampleRate) : nil
         do {
-            try Self.tap(engine, to: format, boost: Settings.shared.boostQuietVoice, recording: recording, into: continuation)
+            try Self.tap(engine, to: format, boost: Settings.shared.boostQuietVoice, into: continuation)
         } catch let error as TapError {
             // Bluetooth mics like AirPods switch format as they open; by now the switch is usually done.
             Log.add("Microphone tap failed, trying again: \(error.reason)")
             try await Task.sleep(for: .milliseconds(300))
-            try Self.tap(engine, to: format, boost: Settings.shared.boostQuietVoice, recording: recording, into: continuation)
+            try Self.tap(engine, to: format, boost: Settings.shared.boostQuietVoice, into: continuation)
         }
         engine.prepare()
         try engine.start()
         self.engine = engine
         self.input = continuation
+        // A mic switching under the engine (AirPods going into call mode, a headset plugged in) stops it silently, so
+        // no more audio would arrive. Tap the new mic and carry on; if that fails, finish with what was heard.
+        deviceChange = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.resume(engine, format: format) }
+        }
 
-        let transcriber = SpeechTranscriber(locale: Locale(identifier: Settings.shared.voiceLocale), preset: .transcription)
+        let transcriber = SpeechTranscriber(locale: Locale(identifier: listening), preset: .transcription)
         let analyzer = SpeechAnalyzer(modules: [transcriber])
         let words = Library.shared.words + Self.contextWords(name: Settings.shared.name, fieldText: fieldText)
         if !words.isEmpty {
@@ -219,7 +290,7 @@ final class Dictation {
     }
 
     /// Runs on the audio thread, so it must not touch main-actor state.
-    nonisolated static func tap(_ engine: AVAudioEngine, to format: AVAudioFormat, boost: Bool, recording: Recording? = nil,
+    nonisolated static func tap(_ engine: AVAudioEngine, to format: AVAudioFormat, boost: Bool,
                                         into continuation: AsyncStream<AnalyzerInput>.Continuation) throws {
         let inputFormat = engine.inputNode.outputFormat(forBus: 0)
         guard inputFormat.sampleRate > 0, let converter = AVAudioConverter(from: inputFormat, to: format) else {
@@ -242,10 +313,7 @@ final class Dictation {
                 status.pointee = .haveData
                 return buffer
             }
-            if error == nil, output.frameLength > 0 {
-                recording?.append(output)
-                continuation.yield(AnalyzerInput(buffer: output))
-            }
+            if error == nil, output.frameLength > 0 { continuation.yield(AnalyzerInput(buffer: output)) }
             if let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 {
                 let count = Int(buffer.frameLength)
                 var sum: Float = 0
@@ -258,51 +326,6 @@ final class Dictation {
         if let failure = RewordCatch({ engine.inputNode.installTap(onBus: 0, bufferSize: 4096, format: inputFormat, block: block) }) {
             throw TapError(reason: failure.localizedDescription)
         }
-    }
-
-    /// Groq's transcript of the recording, or the Mac's when Groq fails or makes things up.
-    /// Urdu: left to itself Whisper writes Hindi script. A hint in Roman Urdu, or in Urdu script for those who chose it
-    /// in Write in, makes it write that.
-    static func cloudTranscript(_ audio: Data, fallback: String) async -> String {
-        let settings = Settings.shared
-        let english = settings.voiceLocale.hasPrefix("en"), urduScript = settings.writeIn == .urdu
-        let prompt = speechPrompt(words: Library.shared.words, name: settings.name, style: english ? nil : urduScript ? .urdu : .romanUrdu)
-        do {
-            let text = try await Rewriter.transcribe(audio, filename: "speech.wav", prompt: prompt, language: english ? "en" : urduScript ? "ur" : nil)
-            Log.add("Cloud speech (\(settings.speechModel)) heard: \(text)")
-            let picked = pick(cloud: text, mac: fallback, urduScript: urduScript)
-            if picked != text { Log.add("Cloud speech didn't match what the Mac heard; typed the Mac's") }
-            return picked
-        } catch {
-            Log.add("Cloud speech failed, used the Mac's transcript: \(error.localizedDescription)")
-            return fallback
-        }
-    }
-
-    /// Spellings Whisper should expect, under its 224-token prompt limit. Not the text already in the field: Whisper
-    /// read that as speech and typed it again, many times over.
-    nonisolated static func speechPrompt(words: [String], name: String, style: Script? = nil) -> String {
-        let names = ([name] + words.prefix(40)).filter { !$0.isEmpty }.joined(separator: ", ")
-        // Whisper copies the hint's way of writing.
-        let example = switch style {
-        case .romanUrdu: "Theek hai bhai, kal milte hain. Main report bhej dunga. "
-        case .urdu: "ٹھیک ہے بھائی، کل ملتے ہیں۔ میں رپورٹ بھیج دوں گا۔ "
-        default: ""
-        }
-        return String((example + names).prefix(800))
-    }
-
-    /// Whisper makes up text on silence, can loop its prompt, and can switch script. The Mac's recognizer doesn't, so
-    /// it's the check: nothing heard stays nothing, and a cloud transcript far longer than the Mac's, or in another
-    /// script (Urdu script only counts when `urduScript` asked for it), is thrown away.
-    nonisolated static func pick(cloud: String, mac: String, urduScript: Bool = false) -> String {
-        let words = { (text: String) in text.split(whereSeparator: \.isWhitespace).count }
-        let script = { (text: String) -> String in
-            let letters = text.unicodeScalars.filter(CharacterSet.letters.contains)
-            return letters.allSatisfy(\.isASCII) ? "latin" : letters.contains { (0x0600...0x06FF).contains($0.value) } ? "urdu" : "other"
-        }
-        let fits = script(cloud) == script(mac) || urduScript && script(cloud) == "urdu"
-        return cloud.isEmpty || mac.isEmpty || !fits || words(cloud) > words(mac) * 3 / 2 + 4 ? mac : cloud
     }
 
     /// Names and terms already in the text box (capitalized, or with digits) plus the user's name, so the Mac's
@@ -347,6 +370,22 @@ final class Dictation {
         }
     }
 
+    private var deviceChange: NSObjectProtocol?
+
+    private func resume(_ engine: AVAudioEngine, format: AVAudioFormat) {
+        guard isActive, self.engine === engine, let input else { return }
+        engine.inputNode.removeTap(onBus: 0)
+        do {
+            try Self.tap(engine, to: format, boost: Settings.shared.boostQuietVoice, into: input)
+            engine.prepare()
+            try engine.start()
+            Log.add("The microphone changed while listening; listening again")
+        } catch {
+            Log.add("The microphone changed while listening and couldn't be reopened: \(error.localizedDescription)")
+            stop()
+        }
+    }
+
     private func stopAudio() {
         Meter.shared.level = 0
         engine?.stop()
@@ -355,68 +394,14 @@ final class Dictation {
     }
 
     private func teardown() {
-        recording = nil
+        if let deviceChange { NotificationCenter.default.removeObserver(deviceChange) }
+        deviceChange = nil
         engine = nil
         analyzer = nil
         input = nil
         transcript = nil
         selection = nil
         isActive = false
-    }
-}
-
-/// Cloud speech's copy of the audio, as 16-bit mono samples. The audio thread appends; the main actor reads it once
-/// dictation stops. Never written to disk: an AVAudioFile written from the audio thread crashed the app.
-final class Recording: @unchecked Sendable {
-    private let lock = NSLock()
-    private var samples = Data()
-    let sampleRate: Int
-
-    init(sampleRate: Double) { self.sampleRate = Int(sampleRate) }
-
-    func append(_ buffer: AVAudioPCMBuffer) {
-        let count = Int(buffer.frameLength)
-        var chunk = Data(count: count * 2)
-        chunk.withUnsafeMutableBytes { raw in
-            let out = raw.bindMemory(to: Int16.self)
-            if let ints = buffer.int16ChannelData?[0] {
-                for i in 0..<count { out[i] = ints[i].littleEndian }
-            } else if let floats = buffer.floatChannelData?[0] {
-                for i in 0..<count { out[i] = Int16(max(-1, min(1, floats[i])) * 32767).littleEndian }
-            }
-        }
-        lock.withLock { samples.append(chunk) }
-    }
-
-    var wav: Data { lock.withLock { Self.wav(samples, sampleRate: sampleRate) } }
-
-    /// Dev check (`--transcribe`): an audio file converted and appended the way the microphone tap does it.
-    static func from(file url: URL, format: AVAudioFormat) throws -> Data {
-        let source = try AVAudioFile(forReading: url)
-        guard let input = AVAudioPCMBuffer(pcmFormat: source.processingFormat, frameCapacity: AVAudioFrameCount(source.length)),
-              let converter = AVAudioConverter(from: source.processingFormat, to: format),
-              let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(Double(source.length) * format.sampleRate / source.processingFormat.sampleRate) + 1)
-        else { throw RewordError(message: "Can't convert \(url.lastPathComponent)") }
-        try source.read(into: input)
-        var consumed = false
-        _ = converter.convert(to: output, error: nil) { _, status in
-            if consumed { status.pointee = .endOfStream; return nil }
-            consumed = true
-            status.pointee = .haveData
-            return input
-        }
-        let recording = Recording(sampleRate: format.sampleRate)
-        recording.append(output)
-        return recording.wav
-    }
-
-    /// A 16-bit mono PCM WAV: the 44-byte header, then the samples.
-    nonisolated static func wav(_ pcm: Data, sampleRate: Int) -> Data {
-        func le<T: FixedWidthInteger>(_ value: T) -> Data { withUnsafeBytes(of: value.littleEndian) { Data($0) } }
-        var data = Data("RIFF".utf8) + le(UInt32(36 + pcm.count)) + Data("WAVEfmt ".utf8)
-        data += le(UInt32(16)) + le(UInt16(1)) + le(UInt16(1)) + le(UInt32(sampleRate)) + le(UInt32(sampleRate * 2))
-        data += le(UInt16(2)) + le(UInt16(16)) + Data("data".utf8) + le(UInt32(pcm.count))
-        return data + pcm
     }
 }
 
@@ -438,6 +423,8 @@ enum Cleanup {
             ]
         }
         lines.append("Turn spoken commands into formatting: \"new line\" is a line break, \"new paragraph\" is a blank line, and \"comma\", \"full stop\", \"period\" and \"question mark\" are punctuation.")
+        // Every app: "forward slash" is already a slash by now, and the polished level was turning release/1.0.7 back into "release 1.0.7".
+        lines.append("Keep paths, versions, branch and file names, links and emails exactly as written, slashes and dots included (release/1.0.7, readme.md).")
         lines.append(level == .polished
             ? "Add punctuation and capitals, and smooth the grammar and word order so it reads naturally, using the speaker's own words wherever you can."
             : "Add punctuation and capitals. Fix only obvious speech-recognition slips (like \"there\" for \"their\"); when unsure, keep the words as heard.")
@@ -457,6 +444,7 @@ enum Cleanup {
     }
 
     static func run(_ raw: String, app: String, fieldText: String?) async -> String {
+        let raw = slashes(raw)
         let quick = quickClean(raw, coding: Library.isCodingApp(app))
         guard Settings.shared.cleanUpVoice else { return quick }
         var style = Library.shared.style(for: app)
@@ -478,10 +466,21 @@ enum Cleanup {
         Log.add("Cleanup level: \(level.rawValue)\(Library.isCodingApp(app) ? ", coding app" : "")")
         let speech = "<speech>\(raw)</speech>" // tags keep the model from mixing up the dictation and our rules
         // Cloud first: the on-device model is slower here and rewords more. It's the offline fallback for English.
-        // A short timeout: past it, typing the plain transcript now beats waiting on a slow free model.
+        // A deadline, like Wispr's "formatter_timeout": Groq's free tier sometimes queues a request for seconds, and
+        // typing the plain transcript now beats waiting. Past it, skip the even slower on-device model too.
         if cloud {
+            let seconds = deadline(words: raw.split(whereSeparator: \.isWhitespace).count)
             do {
-                let output = try await Rewriter.complete(system: prompt, text: speech, timeout: 10)
+                let reply = try await withThrowingTaskGroup(of: String?.self) { group in
+                    group.addTask { try await Rewriter.complete(system: prompt, text: speech, timeout: 10) }
+                    group.addTask { try await Task.sleep(for: .seconds(seconds)); return nil }
+                    defer { group.cancelAll() }
+                    return try await group.next() ?? nil
+                }
+                guard let output = reply else {
+                    Log.add(String(format: "Cleanup took over %.1fs; typed the plain transcript", seconds))
+                    return quick
+                }
                 if let text = tidy(output, raw: raw) { return text }
                 Log.add("Cleanup reply dropped (empty, longer than what was said, or a summary): \(output)")
             } catch {
@@ -496,6 +495,16 @@ enum Cleanup {
         Log.add("Cleanup: typed the plain transcript")
         return quick // the plain transcript beats losing what they said
     }
+
+    /// A spoken slash between two words, in any app: "release forward slash 1.0.7" is release/1.0.7. Apple's
+    /// recognizer often writes it half done, "release forward/1.0.7". Before this only coding apps got it, so TextEdit
+    /// and chats kept "forward slash".
+    nonisolated static func slashes(_ text: String) -> String {
+        text.replacingOccurrences(of: #"(?i)(\S)\s+forward(?:\s+slash\b|\s*/)\s*(?=\S)"#, with: "$1/", options: .regularExpression)
+    }
+
+    /// How long to wait for the AI cleanup: 2 s, plus a little per word for long dictations.
+    nonisolated static func deadline(words: Int) -> Double { 2 + Double(words) * 0.015 }
 
     /// Instant, offline cleanup: filler sounds, spoken punctuation and line breaks, capitals.
     /// `coding`: in coding and AI tools, spoken symbols become characters and lines keep their lowercase start.
