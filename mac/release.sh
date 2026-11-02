@@ -32,8 +32,14 @@ if [ -n "$LAST" ]; then
   hdiutil attach -quiet -nobrowse -readonly -mountpoint "$WORK/mount" "$WORK/last.dmg"
   mkdir "$WORK/installed" && ditto "$WORK/mount/Reword.app" "$WORK/installed/Reword.app"
   hdiutil detach -quiet "$WORK/mount"
-  build/Reword.app/Contents/MacOS/Reword --test-update "build/Reword-$VERSION.dmg" "$WORK/installed/Reword.app" | grep -q "update installed" \
-    || { echo "This build isn't signed like the last release, so installed copies would refuse it."; exit 1; }
+  ID() { /usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$1/Contents/Info.plist"; }
+  if [ "$(ID "$WORK/installed/Reword.app")" != "$(ID build/Reword.app)" ]; then
+    # 0.5.3 changed the bundle ID once: copies before it refuse the update and open the release page instead.
+    echo "The bundle ID changed since the last release: installed copies must install this one by hand."
+  else
+    build/Reword.app/Contents/MacOS/Reword --test-update "build/Reword-$VERSION.dmg" "$WORK/installed/Reword.app" | grep -q "update installed" \
+      || { echo "This build isn't signed like the last release, so installed copies would refuse it."; exit 1; }
+  fi
   rm -rf "$WORK"
   echo "Installs over ${LAST##*/}"
 fi
