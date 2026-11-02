@@ -355,8 +355,8 @@ enum SelfTest {
         precondition(fixes(said, "Let's skip the meeting", []).isEmpty, "a rewrite, not a fix")
         precondition(fixes(said, "Hi team. Meeting with Ahmad tomorrow and Sara", []) == ["Ahmad"], "typing more doesn't count")
         precondition(fixes(said, "Hi team. Meeting with Bilal tomorrow", []).isEmpty, "a different name")
-        precondition(fixes("Meeting Ahmed about cuber nettys and ripe seed", "Meeting Ahmad about Kubernetes and RipeSeed", ["ahmad"])
-                     == ["Kubernetes", "RipeSeed"], "several fixes at once, known words skipped")
+        precondition(fixes("Meeting Ahmed about cuber nettys and you tube", "Meeting Ahmad about Kubernetes and YouTube", ["ahmad"])
+                     == ["Kubernetes", "YouTube"], "several fixes at once, known words skipped")
         precondition(fixes(said, "Hi team. Meeting with Ahmad tomorrow.", []) == ["Ahmad"], "punctuation isn't a fix")
         precondition(fixes("their is a plan", "there is a plan", []).isEmpty, "a grammar fix, not a term")
         precondition(fixes("about the release form.", "about the release form.Ke Barah", []).isEmpty, "the next dictation glued on")
@@ -539,6 +539,8 @@ if CommandLine.arguments.contains("--self-test") {
     SelfTest.run()
     exit(0)
 }
+
+Keychain.migrateOldInstall() // before anything reads Settings
 
 MainActor.assumeIsolated {
     let app = NSApplication.shared
