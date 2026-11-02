@@ -228,8 +228,39 @@ enum Keychain {
     // a read from a differently signed binary makes macOS ask for the login password.
     static var disabled = !CommandLine.arguments.contains("--dictation-test") && CommandLine.arguments.dropFirst().contains { $0.hasPrefix("--") } // that one runs as the signed app
 
+    private static let service = "io.github.noorxhk.reword.ai"
+
     private static func query(_ account: String) -> [CFString: Any] {
-        [kSecClass: kSecClassGenericPassword, kSecAttrService: "com.ripeseed.reword.ai", kSecAttrAccount: account]
+        [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account]
+    }
+
+    /// Reword shipped under an older bundle ID until 0.5.2. On the first launch under this one, its settings and keys
+    /// come along once, found by name (`*.reword.plist`, `*.reword.ai`) so the old ID needn't be spelled out.
+    static func migrateOldInstall() {
+        let defaults = UserDefaults.standard
+        guard !disabled, !defaults.bool(forKey: "migrated") else { return }
+        defaults.set(true, forKey: "migrated")
+        let prefs = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Preferences")
+        let mine = "\(Bundle.main.bundleIdentifier ?? "").plist"
+        for file in (try? FileManager.default.contentsOfDirectory(atPath: prefs.path)) ?? [] where file.hasSuffix(".reword.plist") && file != mine {
+            for (key, value) in defaults.persistentDomain(forName: String(file.dropLast(6))) ?? [:] where defaults.object(forKey: key) == nil {
+                defaults.set(value, forKey: key)
+            }
+        }
+        var found: AnyObject?
+        let list: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecMatchLimit: kSecMatchLimitAll, kSecReturnAttributes: true]
+        guard SecItemCopyMatching(list as CFDictionary, &found) == errSecSuccess else { return }
+        for item in found as? [[String: Any]] ?? [] {
+            guard let old = item[kSecAttrService as String] as? String, old.hasSuffix(".reword.ai"), old != service,
+                  let account = item[kSecAttrAccount as String] as? String, read(account).isEmpty else { continue }
+            // Never ask for the login password over this: a key that can't be read quietly is typed in again.
+            let get: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: old, kSecAttrAccount: account,
+                                        kSecReturnData: true, kSecUseAuthenticationUI: kSecUseAuthenticationUISkip]
+            var data: AnyObject?
+            if SecItemCopyMatching(get as CFDictionary, &data) == errSecSuccess, let data = data as? Data {
+                save(String(decoding: data, as: UTF8.self), for: account)
+            }
+        }
     }
 
     static func read(_ account: String) -> String {

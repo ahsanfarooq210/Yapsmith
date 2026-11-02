@@ -233,7 +233,7 @@ enum DictionaryLearning {
     private nonisolated static func letters(_ text: String) -> String { text.lowercased().filter(\.isLetter) }
 
     /// Words typed over dictated ones that are worth learning, at most 4: not already known, spelled much like what
-    /// they replaced, and not a swap of everyday words ("their" → "there"). Name- or code-shaped words (RipeSeed,
+    /// they replaced, and not a swap of everyday words ("their" → "there"). Name- or code-shaped words (YouTube,
     /// iPhone, v2) always count: the spell checker knows many of them, so it can't be the only judge.
     nonisolated static func corrections(from pasted: String, to edited: String, known: [String], isWord: (String) -> Bool) -> [String] {
         var found: [String] = [], removed: [String] = []

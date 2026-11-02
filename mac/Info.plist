@@ -7,7 +7,7 @@
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.ripeseed.reword</string>
+	<string>io.github.noorxhk.reword</string>
 	<key>CFBundleName</key>
 	<string>Reword</string>
 	<key>CFBundlePackageType</key>

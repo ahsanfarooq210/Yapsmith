@@ -10,7 +10,7 @@ struct DictionaryView: View {
                 PageHeader(title: "Dictionary", subtitle: "Names and words Reword should always hear and spell right.")
                 RowGroup {
                     HStack(spacing: 8) {
-                        TextField("Add a word", text: $word, prompt: Text("Add a word, like RipeSeed"))
+                        TextField("Add a word", text: $word, prompt: Text("Add a word, like Kubernetes"))
                             .textFieldStyle(.roundedBorder).onSubmit(add)
                         Button("Add", action: add)
                             .buttonStyle(.borderedProminent).tint(UI.accent)
