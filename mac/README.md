@@ -3,7 +3,7 @@
 Needs Xcode 27 (`xcode-select -p` should print `/Applications/Xcode.app/Contents/Developer`).
 
 ```bash
-./build.sh          # build/Yapsmith.app, runs the self-tests
+./build.sh          # build/Yapsmith.app, runs the tests first
 ./build.sh dmg      # also build/Yapsmith-<version>.dmg
 open build/Yapsmith.app
 ```
@@ -11,7 +11,7 @@ open build/Yapsmith.app
 Checks:
 
 ```bash
-.build/release/Yapsmith --self-test
+swift test                                                 # quick, offline; add new ones in Tests/YapsmithTests
 YAPSMITH_TEST_KEY=… .build/release/Yapsmith --live-test    # rewrites against a real AI service
 YAPSMITH_TEST_KEY=… .build/release/Yapsmith --voice-test   # dictation with macOS voices
 ```
@@ -26,9 +26,11 @@ Where the code is, in `Sources/Yapsmith`:
 - `Services/AI/`: AI providers, prompts and requests
 - `Services/System/`: hotkeys, clipboard, Accessibility, Keychain, login item, log
 - `Design/`: colours and shared views
-- `DevTools/`: self-tests, live tests and screenshots
+- `DevTools/`: live tests, dictation checks and screenshots
 
 A new feature gets its own folder in `Features/`; code moves to `Services/` or `Design/` once several features use it.
+
+The **Tests** workflow (`.github/workflows/tests.yml`) runs `swift test` and a release build on every pull request and every push to `staging`. It never releases anything.
 
 To release: open a `release/x.y.z` PR that bumps `CFBundleShortVersionString` and `CFBundleVersion` in `Info.plist` and rewrites `release-notes.md`. Merging it is the release: the **Release** workflow (`.github/workflows/release.yml`) runs on every merge to main and ships only when the version is new. It builds and signs the DMG with the "Yapsmith Dev" certificate, checks the last release would accept it as an update, tags the commit, and publishes the DMG with `release-notes.md` in the public [ahsanfarooq210/yapsmith-releases](https://github.com/ahsanfarooq210/yapsmith-releases) repo. `./release.sh` does the same by hand on an up-to-date main (needs `gh auth login`). Running copies check at launch and every 3 hours, post a notification and update themselves in one click.
 

@@ -1,0 +1,46 @@
+name: Tests
+
+# Builds and tests every pull request and every push to staging. It has no secrets and can't release anything:
+# that's release.yml, which runs only on main.
+on:
+  pull_request:
+  push:
+    branches: [staging]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push replaces the run for the older one.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-26 # the same as release.yml
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: mac
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Tool versions
+        run: xcodebuild -version && swift --version
+
+      - name: Test
+        run: swift test
+
+      - name: Release build
+        run: swift build -c release
+
+      # YAPSMITH_TEST_GROQ_URL can redirect the user's Groq key, so it may exist only in debug builds.
+      - name: No test overrides in the release build
+        run: |
+          if strings -a .build/release/Yapsmith | grep YAPSMITH_TEST_GROQ_URL; then
+            echo "::error::YAPSMITH_TEST_GROQ_URL is in the release build"
+            exit 1
+          fi

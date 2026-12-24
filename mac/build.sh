@@ -3,8 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+swift test
 swift build -c release
-.build/release/Yapsmith --self-test
 
 APP=build/Yapsmith.app
 rm -rf "$APP"

@@ -77,10 +77,5 @@ enum CommandLineTools {
             }
             RunLoop.main.run()
         }
-
-        if CommandLine.arguments.contains("--self-test") {
-            SelfTest.run()
-            exit(0)
-        }
     }
 }
