@@ -1,53 +1,5 @@
-import AppKit
-import SwiftUI
-
-/// A one-time badge, like Apple Fitness's milestones: earned once, kept for good.
-struct Badge: Identifiable {
-    enum Kind { case milestone, time, streak }
-    let id: String
-    let title: String
-    let detail: String
-    let symbol: String
-    let kind: Kind
-    let goal: Double
-
-    var tint: Color {
-        switch kind {
-        case .milestone: UI.medalWords
-        case .time: UI.medalTime
-        case .streak: UI.medalStreak
-        }
-    }
-}
-
-/// A repeatable award, earned again each week, month or quarter.
-enum Award: String, CaseIterable {
-    case perfectWeek, bestWeek, monthChallenge, quarter
-
-    var title: String {
-        switch self {
-        case .perfectWeek: "Perfect week"
-        case .bestWeek: "Best week ever"
-        case .monthChallenge: "Monthly challenge"
-        case .quarter: "Quarter regular"
-        }
-    }
-    var symbol: String {
-        switch self {
-        case .perfectWeek: "calendar.badge.checkmark"
-        case .bestWeek: "chart.line.uptrend.xyaxis"
-        case .monthChallenge: "target"
-        case .quarter: "star.fill"
-        }
-    }
-    var period: String {
-        switch self {
-        case .perfectWeek, .bestWeek: "Weekly"
-        case .monthChallenge: "Monthly"
-        case .quarter: "Quarterly"
-        }
-    }
-}
+import Combine
+import Foundation
 
 /// Lifetime totals and earned awards, kept apart from History, which only keeps the last 500 entries.
 @MainActor
@@ -210,43 +162,5 @@ final class Rewards: ObservableObject {
             best = max(best, length)
         }
         return best
-    }
-}
-
-/// Apple Watch–style moment when an award is earned: the medal spins in over a burst of confetti, then fades away.
-@MainActor
-enum Celebration {
-    struct Item {
-        let heading: String
-        let title: String
-        let detail: String
-        let symbol: String
-        let tint: Color
-    }
-
-    private static let panel: NSPanel = {
-        let panel = HUD.floatingPanel()
-        panel.hasShadow = false
-        return panel
-    }()
-    private static var hideTask: Task<Void, Never>?
-
-    static func show(_ item: Item, more: Int) {
-        let view = CelebrationView(item: item, more: more) {
-            panel.orderOut(nil)
-            (NSApp.delegate as? AppDelegate)?.showHome(.rewards)
-        }
-        let host = NSHostingView(rootView: view)
-        let size = NSSize(width: 360, height: 380)
-        panel.contentView = host
-        if let screen = NSScreen.main?.visibleFrame {
-            panel.setFrame(NSRect(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2, width: size.width, height: size.height), display: true)
-        }
-        panel.orderFrontRegardless()
-        hideTask?.cancel()
-        hideTask = Task {
-            try? await Task.sleep(for: .seconds(5))
-            if !Task.isCancelled { panel.orderOut(nil) }
-        }
     }
 }

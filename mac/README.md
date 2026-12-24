@@ -18,6 +18,18 @@ YAPSMITH_TEST_KEY=… .build/release/Yapsmith --voice-test   # dictation with ma
 
 `YAPSMITH_TEST_PROVIDER` (`gemini`, `groq`, `openRouter`) and `YAPSMITH_TEST_MODEL` choose the service. Tests never touch the Keychain.
 
+Where the code is, in `Sources/Yapsmith`:
+
+- `main.swift`: starts the app, or a dev tool
+- `App/`: app delegate and menus, navigation, updates
+- `Features/`: one folder per feature, with its data, logic and views together
+- `Services/AI/`: AI providers, prompts and requests
+- `Services/System/`: hotkeys, clipboard, Accessibility, Keychain, login item, log
+- `Design/`: colours and shared views
+- `DevTools/`: self-tests, live tests and screenshots
+
+A new feature gets its own folder in `Features/`; code moves to `Services/` or `Design/` once several features use it.
+
 To release: open a `release/x.y.z` PR that bumps `CFBundleShortVersionString` and `CFBundleVersion` in `Info.plist` and rewrites `release-notes.md`. Merging it is the release: the **Release** workflow (`.github/workflows/release.yml`) runs on every merge to main and ships only when the version is new. It builds and signs the DMG with the "Yapsmith Dev" certificate, checks the last release would accept it as an update, tags the commit, and publishes the DMG with `release-notes.md` in the public [ahsanfarooq210/yapsmith-releases](https://github.com/ahsanfarooq210/yapsmith-releases) repo. `./release.sh` does the same by hand on an up-to-date main (needs `gh auth login`). Running copies check at launch and every 3 hours, post a notification and update themselves in one click.
 
 The workflow needs three secrets in this repo: `SIGNING_CERT_P12` (the Yapsmith Dev certificate with its private key, exported as .p12 and base64-encoded), `SIGNING_CERT_PASSWORD` (the .p12's password) and `RELEASES_TOKEN` (a fine-grained token with Contents: read and write on ahsanfarooq210/yapsmith-releases only).

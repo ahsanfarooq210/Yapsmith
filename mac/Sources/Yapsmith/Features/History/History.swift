@@ -1,26 +1,6 @@
 import Combine
 import Foundation
 
-struct HistoryEntry: Codable, Identifiable {
-    var id = UUID()
-    let date: Date
-    let action: String
-    let app: String
-    let original: String
-    let result: String
-    var kind: String? = nil // "voice" for dictation; nil for rewrites (older entries have none)
-    var seconds: Double? = nil
-
-    /// Dictation rather than a rewrite.
-    var isVoice: Bool { kind == "voice" }
-
-    /// "Slack · Dictation · 9 s · 2 min ago"
-    var meta: String {
-        let length = seconds.map { " · \(Int($0.rounded())) s" } ?? ""
-        return "\(app) · \(action)\(length) · \(date.formatted(.relative(presentation: .named)))"
-    }
-}
-
 /// Rewrites kept on this Mac only, in Application Support.
 @MainActor
 final class History: ObservableObject {
@@ -144,68 +124,5 @@ final class History: ObservableObject {
         guard canSave else { return }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? JSONEncoder().encode(entries).write(to: url, options: .atomic)
-    }
-}
-
-enum HistoryFilter: String, CaseIterable {
-    case all = "All", voice = "Dictation", rewrites = "Rewrites"
-
-    func apply(_ entries: [HistoryEntry]) -> [HistoryEntry] {
-        switch self {
-        case .all: entries
-        case .voice: entries.filter(\.isVoice)
-        case .rewrites: entries.filter { !$0.isVoice }
-        }
-    }
-}
-
-/// Entries split by day: "Today", "Yesterday", then dates.
-struct DayGroup: Identifiable {
-    let title: String
-    var entries: [HistoryEntry]
-    var id: String { title }
-
-    static func split(_ entries: [HistoryEntry]) -> [DayGroup] {
-        var groups: [DayGroup] = []
-        for entry in entries {
-            let calendar = Calendar.current
-            let title = calendar.isDateInToday(entry.date) ? "Today"
-                : calendar.isDateInYesterday(entry.date) ? "Yesterday"
-                : entry.date.formatted(.dateTime.weekday(.wide).day().month(.wide))
-            if groups.last?.title == title { groups[groups.count - 1].entries.append(entry) } else { groups.append(DayGroup(title: title, entries: [entry])) }
-        }
-        return groups
-    }
-}
-
-/// Word-level changes between what was said and what was typed. Case and punctuation don't count as changes.
-enum WordDiff {
-    enum Change { case same, removed, added }
-
-    /// `exact`: case counts too, so "iphone" → "iPhone" shows as a change (dictionary learning). Punctuation never does.
-    static func diff(_ old: String, _ new: String, exact: Bool = false) -> [(word: String, change: Change)] {
-        let a = old.split(whereSeparator: \.isWhitespace).map(String.init)
-        let b = new.split(whereSeparator: \.isWhitespace).map(String.init)
-        let key = { (word: String) in (exact ? word : word.lowercased()).filter { $0.isLetter || $0.isNumber } }
-        let ka = a.map(key), kb = b.map(key)
-        // Longest common subsequence, filled from the end so the walk below can go forwards.
-        var common = Array(repeating: Array(repeating: 0, count: kb.count + 1), count: ka.count + 1)
-        for i in ka.indices.reversed() {
-            for j in kb.indices.reversed() {
-                common[i][j] = ka[i] == kb[j] ? common[i + 1][j + 1] + 1 : max(common[i + 1][j], common[i][j + 1])
-            }
-        }
-        var parts: [(word: String, change: Change)] = []
-        var i = 0, j = 0
-        while i < a.count || j < b.count {
-            if i < a.count, j < b.count, ka[i] == kb[j] {
-                parts.append((b[j], .same)); i += 1; j += 1
-            } else if i < a.count, j == b.count || common[i + 1][j] >= common[i][j + 1] {
-                parts.append((a[i], .removed)); i += 1 // removed before added reads as "~~Ali~~ Sara"
-            } else {
-                parts.append((b[j], .added)); j += 1
-            }
-        }
-        return parts
     }
 }

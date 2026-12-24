@@ -130,23 +130,6 @@ struct HistoryView: View {
     }
 }
 
-/// One entry on one line: app, what Yapsmith typed, when. Before and after live in History's detail pane.
-struct HistoryLine: View {
-    let entry: HistoryEntry
-    let when: String
-
-    var body: some View {
-        HStack(spacing: 12) {
-            AppIcon(name: entry.app, size: 20)
-            Text(entry.result).lineLimit(1).foregroundStyle(UI.ink)
-            Spacer(minLength: 8)
-            Text(when).font(.callout).foregroundStyle(UI.tertiary).fixedSize()
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("\(entry.action) in \(entry.app)")
-    }
-}
-
 /// The result with what changed marked: cut words struck through, added words highlighted.
 enum ChangeText {
     static func mostlySame(_ parts: [(word: String, change: WordDiff.Change)], _ original: String) -> Bool {
