@@ -402,7 +402,46 @@ enum SelfTest {
         precondition(History.streak([day(0), day(1), day(2), day(4)], today: .now) == 3)
         precondition(History.streak([day(1), day(2)], today: .now) == 2, "not yet today still counts")
         precondition(History.streak([day(3)], today: .now) == 0)
+        precondition(Dictation.webSearch("my secret plan", offline: true) == nil, "Offline mode: nothing leaves the Mac")
+        precondition(Dictation.webSearch("a & b", offline: false)?.absoluteString == "https://www.perplexity.ai/search?q=a%20%26%20b")
+        MainActor.assumeIsolated { historyFile() }
         print("self-test passed")
+    }
+}
+
+extension SelfTest {
+    /// A history file that can't be read is kept, never overwritten; Clear history removes it too.
+    @MainActor
+    private static func historyFile() {
+        let files = FileManager.default, folder = files.temporaryDirectory.appendingPathComponent("yapsmith-self-test-\(UUID())")
+        defer {
+            try? files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+            try? files.removeItem(at: folder)
+        }
+        let url = folder.appendingPathComponent("history.json"), damaged = Data("[{\"damaged\"".utf8)
+        let names = { ((try? files.contentsOfDirectory(atPath: folder.path)) ?? []).sorted() }
+        let add = { (history: History) in history.add(action: "Shorten", app: "Slack", original: "one two", result: "one") }
+
+        try! files.createDirectory(at: folder, withIntermediateDirectories: true)
+        add(History(url: url))
+        precondition(History(url: url).entries.count == 1 && names() == ["history.json"], "a readable history just loads")
+
+        try! damaged.write(to: url)
+        let history = History(url: url)
+        add(history)
+        let kept = names().first { $0.hasPrefix("history-unreadable-") }
+        precondition(kept.flatMap { try? Data(contentsOf: folder.appendingPathComponent($0)) } == damaged, "the damaged file is kept as it was")
+        precondition(History(url: url).entries.count == 1, "new entries are saved next to it")
+        history.clear()
+        precondition(names() == ["history.json"] && History(url: url).entries.isEmpty, "Clear history clears the kept file too")
+
+        // The folder can't be written, so the file can't be moved: it must stay untouched even once saving would work.
+        try! damaged.write(to: url)
+        try! files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        let stuck = History(url: url)
+        try! files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        add(stuck)
+        precondition((try? Data(contentsOf: url)) == damaged, "a file that can't be moved isn't overwritten")
     }
 }
 

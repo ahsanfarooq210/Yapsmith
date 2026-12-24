@@ -25,27 +25,55 @@ struct HistoryEntry: Codable, Identifiable {
 @MainActor
 final class History: ObservableObject {
     static let shared = History()
+    nonisolated static let defaultURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Yapsmith/history.json")
     @Published private(set) var entries: [HistoryEntry] = []
     private let url: URL
+    private var canSave = true // false while an unreadable file is still in the way: saving would erase it
 
-    init(url: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Yapsmith/history.json")) {
+    init(url: URL = History.defaultURL) {
         self.url = url
-        if let data = try? Data(contentsOf: url), let saved = try? JSONDecoder().decode([HistoryEntry].self, from: data) {
-            entries = saved
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        do {
+            entries = try JSONDecoder().decode([HistoryEntry].self, from: Data(contentsOf: url))
+        } catch {
+            setAside(error)
+        }
+    }
+
+    private var asidePrefix: String { url.deletingPathExtension().lastPathComponent + "-unreadable-" }
+
+    /// Keeps a history file that can't be read, under another name, so the next save doesn't replace it.
+    private func setAside(_ reason: Error) {
+        let kept = url.deletingLastPathComponent().appendingPathComponent("\(asidePrefix)\(UUID()).json")
+        do {
+            try FileManager.default.moveItem(at: url, to: kept)
+            Log.add("History couldn't be read, kept as \(kept.lastPathComponent): \(reason)")
+        } catch {
+            canSave = false
+            Log.add("History couldn't be read or moved, so new entries aren't saved: \(reason); \(error)")
         }
     }
 
     func add(action: String, app: String, original: String, result: String, kind: String? = nil, seconds: Double? = nil) {
         // Loaded first: its first run counts what History has, which mustn't include this entry yet. Tests use their own History.
-        let rewards = self === History.shared ? Rewards.shared : nil
+        let rewards = url == Self.defaultURL ? Rewards.shared : nil
         entries.insert(HistoryEntry(date: .now, action: action, app: app, original: original, result: result, kind: kind, seconds: seconds), at: 0)
         entries = Array(entries.prefix(500))
         save()
         rewards?.record(entries[0])
     }
 
-    func clear() { entries = []; save() }
+    /// Everything goes, including files set aside as unreadable: they hold the user's words too.
+    func clear() {
+        let folder = url.deletingLastPathComponent()
+        for file in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where file.hasPrefix(asidePrefix) {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(file))
+        }
+        entries = []
+        canSave = true
+        save()
+    }
 
     var today: Int { entries.filter { Calendar.current.isDateInToday($0.date) }.count }
     var thisWeek: Int { entries.filter { Calendar.current.isDate($0.date, equalTo: .now, toGranularity: .weekOfYear) }.count }
@@ -113,6 +141,7 @@ final class History: ObservableObject {
     }
 
     private func save() {
+        guard canSave else { return }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? JSONEncoder().encode(entries).write(to: url, options: .atomic)
     }

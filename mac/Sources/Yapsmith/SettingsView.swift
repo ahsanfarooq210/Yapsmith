@@ -32,8 +32,8 @@ struct SettingsView: View {
             .columnPage()
         }
         .onChange(of: settings.provider) { models = []; testResult = nil }
-        .task(id: "\(settings.provider.rawValue) \(settings.hasKey)") {
-            guard settings.hasKey else { return }
+        .task(id: "\(settings.provider.rawValue) \(settings.hasKey) \(settings.offlineMode)") {
+            guard settings.hasKey, !settings.offlineMode else { return } // offline, only "Test key" contacts the provider
             models = (try? await Rewriter.models(settings.provider, key: settings.apiKey)) ?? []
         }
         .onChange(of: settings.devMode) { if settings.devMode { Log.add("Developer mode on · Yapsmith \(Updates.version)") } }

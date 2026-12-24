@@ -362,12 +362,21 @@ final class Dictation {
                 Palette.shared.openVoiceCommand(raw, on: selection, app: app)
             } else {
                 // Nothing selected: treat it as a question, like Wispr's Command Mode.
-                var url = URLComponents(string: "https://www.perplexity.ai/search")!
-                url.queryItems = [URLQueryItem(name: "q", value: raw)]
-                if let link = url.url { NSWorkspace.shared.open(link) }
+                guard let link = Self.webSearch(raw, offline: Settings.shared.offlineMode) else {
+                    return HUD.show("Offline mode is on: select text for a voice command", .error)
+                }
+                NSWorkspace.shared.open(link)
                 HUD.show("Asked Perplexity", .done)
             }
         }
+    }
+
+    /// Where a spoken question goes; nil in Offline mode, which promises that nothing leaves the Mac.
+    nonisolated static func webSearch(_ question: String, offline: Bool) -> URL? {
+        guard !offline else { return nil }
+        var url = URLComponents(string: "https://www.perplexity.ai/search")!
+        url.queryItems = [URLQueryItem(name: "q", value: question)]
+        return url.url
     }
 
     private var deviceChange: NSObjectProtocol?

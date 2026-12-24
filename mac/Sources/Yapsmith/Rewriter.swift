@@ -98,13 +98,19 @@ enum Provider: String, CaseIterable, Identifiable {
         }
     }
 
-    private static let testGroqURL = CommandLine.arguments.contains("--dictation-test") ? ProcessInfo.processInfo.environment["YAPSMITH_TEST_GROQ_URL"] : nil
+    /// Debug builds only: --dictation-test can point Groq somewhere unreachable, to test a VPN or a dropped connection.
+    /// Never in a release, where any program could launch Yapsmith with it and be sent the user's key.
+    private static var groqURL: String {
+        #if DEBUG
+        if CommandLine.arguments.contains("--dictation-test"), let url = ProcessInfo.processInfo.environment["YAPSMITH_TEST_GROQ_URL"] { return url }
+        #endif
+        return "https://api.groq.com/openai/v1/"
+    }
 
     var baseURL: String {
         switch self {
         case .gemini: "https://generativelanguage.googleapis.com/v1beta/openai/"
-        // --dictation-test can point Groq somewhere unreachable, to test a VPN or a dropped connection.
-        case .groq: Self.testGroqURL ?? "https://api.groq.com/openai/v1/"
+        case .groq: Self.groqURL
         case .openRouter: "https://openrouter.ai/api/v1/"
         case .custom: Settings.shared.customURL.hasSuffix("/") ? Settings.shared.customURL : Settings.shared.customURL + "/"
         }
