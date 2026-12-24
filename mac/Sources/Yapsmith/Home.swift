@@ -74,7 +74,7 @@ struct HomeView: View {
             HStack(spacing: 10) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 30, height: 30).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Reword").fontWeight(.semibold)
+                    Text("Yapsmith").fontWeight(.semibold)
                     Text("Version \(Updates.version)").font(.caption).foregroundStyle(UI.secondary)
                 }
             }
@@ -240,7 +240,7 @@ struct DashboardView: View {
             Text("Tip: select text and press \(hotkey("prompt")) to turn it into a clear prompt for an AI tool."),
             Text("Tip: press \(hotkey("writeIn")) to switch between Roman Urdu, Urdu and English."),
             Text("Tip: select text and press \(hotkey("translate")) to translate it between Urdu and English."),
-            Text("Tip: put {date}, {clipboard} or {name} in a snippet and Reword fills it in."),
+            Text("Tip: put {date}, {clipboard} or {name} in a snippet and Yapsmith fills it in."),
             Text("Tip: press \(hotkey("pasteLast")) to paste your last dictation again."),
             Text("Tip: select text, hold \(key) with \(Text.key("⌃")) and say what to change, like “make it friendlier”."),
             Text("Tip: add a snippet, then say its phrase to type a whole message."),

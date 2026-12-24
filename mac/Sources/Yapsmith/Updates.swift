@@ -10,7 +10,7 @@ struct Release {
 
 /// New versions are GitHub releases with the DMG attached; no server of ours involved.
 enum Updates {
-    static let repo = "noorxhk/reword-releases" // public: releases only; the code repo is private
+    static let repo = "ahsanfarooq210/yapsmith-releases" // public: releases only; the code repo is private
     static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
 
     /// The latest release if it's newer than this build; nil when up to date. Throws when GitHub can't be reached.
@@ -20,7 +20,7 @@ enum Updates {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let tag = json["tag_name"] as? String,
               let page = (json["html_url"] as? String).flatMap(URL.init(string:)) else {
-            throw RewordError(message: "Couldn't check for updates. Try again later.") // rate limited, or no release yet
+            throw YapsmithError(message: "Couldn't check for updates. Try again later.") // rate limited, or no release yet
         }
         let latest = tag.trimmingCharacters(in: CharacterSet(charactersIn: "v"))
         guard latest.compare(version, options: .numeric) == .orderedDescending else { return nil }
@@ -31,7 +31,7 @@ enum Updates {
 
     /// A macOS notification; clicking it installs (AppDelegate is the delegate). The first one asks for permission.
     static func notify(_ release: Release) async {
-        await post("update", "Reword \(release.version) is out", "Click to install it. Reword restarts on its own.") // the menu still offers it
+        await post("update", "Yapsmith \(release.version) is out", "Click to install it. Yapsmith restarts on its own.") // the menu still offers it
     }
 
     /// Shows a notification now; the identifier tells the click handler what it was ("update", "recap").
@@ -51,10 +51,10 @@ enum Updates {
         HUD.show("Checking for updates…", .progress)
         var page: URL? // once a release is found, anything that goes wrong falls back to its page
         do {
-            guard let release = try await newer() else { return HUD.show("Reword \(version) is the latest", .done) }
+            guard let release = try await newer() else { return HUD.show("Yapsmith \(version) is the latest", .done) }
             page = release.page
-            guard let dmg = release.dmg else { throw RewordError(message: "Reword \(release.version) has no download yet") }
-            HUD.show("Downloading Reword \(release.version)…", .progress)
+            guard let dmg = release.dmg else { throw YapsmithError(message: "Yapsmith \(release.version) has no download yet") }
+            HUD.show("Downloading Yapsmith \(release.version)…", .progress)
             let (file, _) = try await URLSession.shared.download(from: dmg)
             HUD.show("Installing…", .progress)
             let app = Bundle.main.bundleURL
@@ -67,21 +67,21 @@ enum Updates {
         }
     }
 
-    /// Mounts the DMG and replaces `installed` with the Reword.app inside, if it's signed like `installed`.
+    /// Mounts the DMG and replaces `installed` with the Yapsmith.app inside, if it's signed like `installed`.
     nonisolated static func replace(_ installed: URL, withAppIn dmg: URL) throws {
-        let mount = FileManager.default.temporaryDirectory.appendingPathComponent("reword-update-\(UUID())")
+        let mount = FileManager.default.temporaryDirectory.appendingPathComponent("yapsmith-update-\(UUID())")
         try run("/usr/bin/hdiutil", ["attach", "-quiet", "-nobrowse", "-readonly", "-mountpoint", mount.path, dmg.path])
         defer { try? run("/usr/bin/hdiutil", ["detach", "-quiet", "-force", mount.path]) }
-        let new = mount.appendingPathComponent("Reword.app")
+        let new = mount.appendingPathComponent("Yapsmith.app")
         try requireSameSigner(new, as: installed)
         // Stage next to the installed copy so the swap is a same-volume rename.
-        let staged = installed.deletingLastPathComponent().appendingPathComponent(".Reword-update-\(UUID()).app")
+        let staged = installed.deletingLastPathComponent().appendingPathComponent(".Yapsmith-update-\(UUID()).app")
         do {
             try FileManager.default.copyItem(at: new, to: staged)
             _ = try FileManager.default.replaceItemAt(installed, withItemAt: staged)
         } catch {
             try? FileManager.default.removeItem(at: staged)
-            throw RewordError(message: "Couldn't replace Reword in \(installed.deletingLastPathComponent().path). Install the update from the release page.")
+            throw YapsmithError(message: "Couldn't replace Yapsmith in \(installed.deletingLastPathComponent().path). Install the update from the release page.")
         }
     }
 
@@ -92,7 +92,7 @@ enum Updates {
               SecCodeCopyDesignatedRequirement(installedCode, [], &requirement) == errSecSuccess, let requirement,
               SecStaticCodeCreateWithPath(new as CFURL, [], &newCode) == errSecSuccess, let newCode,
               SecStaticCodeCheckValidity(newCode, [], requirement) == errSecSuccess else {
-            throw RewordError(message: "This update isn't signed like your Reword, so it wasn't installed. Get it from the release page.")
+            throw YapsmithError(message: "This update isn't signed like your Yapsmith, so it wasn't installed. Get it from the release page.")
         }
     }
 
@@ -111,6 +111,6 @@ enum Updates {
         process.arguments = arguments
         try process.run()
         process.waitUntilExit()
-        guard process.terminationStatus == 0 else { throw RewordError(message: "Couldn't open the update (\(tool) failed).") }
+        guard process.terminationStatus == 0 else { throw YapsmithError(message: "Couldn't open the update (\(tool) failed).") }
     }
 }

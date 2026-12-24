@@ -44,7 +44,7 @@ enum Hotkeys {
             let shortcut = shortcut(action.id), id = UInt32(index + 1)
             handlers[id] = { run(action.id) }
             var ref: EventHotKeyRef?
-            if RegisterEventHotKey(UInt32(shortcut.keyCode), UInt32(shortcut.modifiers), EventHotKeyID(signature: OSType(0x5257_4F44), id: id),
+            if RegisterEventHotKey(UInt32(shortcut.keyCode), UInt32(shortcut.modifiers), EventHotKeyID(signature: OSType(0x5941_5053), id: id),
                                    GetApplicationEventTarget(), 0, &ref) == noErr, let ref {
                 refs.append(ref)
             }
@@ -139,12 +139,12 @@ enum TextBridge {
     }
 }
 
-/// Developer mode's log: what Reword heard, sent, got back and how long it took, so a user can share it when
+/// Developer mode's log: what Yapsmith heard, sent, got back and how long it took, so a user can share it when
 /// something goes wrong. Off by default; never records the API key.
 enum Log {
     static let url = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Logs/Reword/reword.log")
-    private static let queue = DispatchQueue(label: "reword.log")
+        .appendingPathComponent("Logs/Yapsmith/yapsmith.log")
+    private static let queue = DispatchQueue(label: "yapsmith.log")
     static var isOn: Bool { UserDefaults.standard.bool(forKey: "devMode") }
 
     static func add(_ message: String) {
@@ -168,7 +168,7 @@ enum Log {
     static func shareable() -> String {
         let text = queue.sync { (try? String(contentsOf: url, encoding: .utf8)) ?? "" }
         let os = ProcessInfo.processInfo.operatingSystemVersionString
-        return "Reword \(Updates.version) · macOS \(os)\n\n" + text.split(separator: "\n").suffix(400).joined(separator: "\n")
+        return "Yapsmith \(Updates.version) · macOS \(os)\n\n" + text.split(separator: "\n").suffix(400).joined(separator: "\n")
     }
 
     static func clear() { queue.sync { try? FileManager.default.removeItem(at: url) } }

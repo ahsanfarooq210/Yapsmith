@@ -51,12 +51,12 @@ enum Length: Int, CaseIterable {
     var hint: String { ["Make the result shorter than the input.", "", "Make the result a bit longer than the input."][rawValue] }
 }
 
-struct RewordError: LocalizedError {
+struct YapsmithError: LocalizedError {
     let message: String
     var errorDescription: String? { message }
 }
 
-/// AI services with a free key and an OpenAI-style API. The user brings their own key; Reword has no server.
+/// AI services with a free key and an OpenAI-style API. The user brings their own key; Yapsmith has no server.
 enum Provider: String, CaseIterable, Identifiable {
     case groq, gemini, openRouter, custom
     var id: Self { self }
@@ -98,7 +98,7 @@ enum Provider: String, CaseIterable, Identifiable {
         }
     }
 
-    private static let testGroqURL = CommandLine.arguments.contains("--dictation-test") ? ProcessInfo.processInfo.environment["REWORD_TEST_GROQ_URL"] : nil
+    private static let testGroqURL = CommandLine.arguments.contains("--dictation-test") ? ProcessInfo.processInfo.environment["YAPSMITH_TEST_GROQ_URL"] : nil
 
     var baseURL: String {
         switch self {
@@ -228,31 +228,38 @@ enum Keychain {
     // a read from a differently signed binary makes macOS ask for the login password.
     static var disabled = !CommandLine.arguments.contains("--dictation-test") && CommandLine.arguments.dropFirst().contains { $0.hasPrefix("--") } // that one runs as the signed app
 
-    private static let service = "io.github.noorxhk.reword.ai"
+    private static let service = "io.github.ahsanfarooq210.yapsmith.ai"
 
     private static func query(_ account: String) -> [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account]
     }
 
-    /// Reword shipped under an older bundle ID until 0.5.2. On the first launch under this one, its settings and keys
-    /// come along once, found by name (`*.reword.plist`, `*.reword.ai`) so the old ID needn't be spelled out.
+    /// Yapsmith was called Reword, under two bundle IDs. On the first launch its settings, history and keys come along
+    /// once, found by name (`*.reword.plist`, `*.reword.ai`); Reword's last ID wins over the one before it.
     static func migrateOldInstall() {
+        let lastID = "io.github.noorxhk.reword"
         let defaults = UserDefaults.standard
         guard !disabled, !defaults.bool(forKey: "migrated") else { return }
         defaults.set(true, forKey: "migrated")
         let prefs = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Preferences")
-        let mine = "\(Bundle.main.bundleIdentifier ?? "").plist"
-        for file in (try? FileManager.default.contentsOfDirectory(atPath: prefs.path)) ?? [] where file.hasSuffix(".reword.plist") && file != mine {
+        let files = ((try? FileManager.default.contentsOfDirectory(atPath: prefs.path)) ?? []).filter { $0.hasSuffix(".reword.plist") }
+        for file in files.sorted(by: { a, b in a == "\(lastID).plist" && a != b }) {
             for (key, value) in defaults.persistentDomain(forName: String(file.dropLast(6))) ?? [:] where defaults.object(forKey: key) == nil {
                 defaults.set(value, forKey: key)
             }
         }
+        // Copied, not moved, so Reword still works if it's kept.
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let history = support.appendingPathComponent("Yapsmith/history.json")
+        try? FileManager.default.createDirectory(at: history.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? FileManager.default.copyItem(at: support.appendingPathComponent("Reword/history.json"), to: history) // fails if there's one already
         var found: AnyObject?
         let list: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecMatchLimit: kSecMatchLimitAll, kSecReturnAttributes: true]
         guard SecItemCopyMatching(list as CFDictionary, &found) == errSecSuccess else { return }
-        for item in found as? [[String: Any]] ?? [] {
-            guard let old = item[kSecAttrService as String] as? String, old.hasSuffix(".reword.ai"), old != service,
-                  let account = item[kSecAttrAccount as String] as? String, read(account).isEmpty else { continue }
+        let service = { (item: [String: Any]) in item[kSecAttrService as String] as? String ?? "" }
+        for item in (found as? [[String: Any]] ?? []).sorted(by: { a, b in service(a) == "\(lastID).ai" && service(b) != service(a) }) {
+            let old = service(item)
+            guard old.hasSuffix(".reword.ai"), let account = item[kSecAttrAccount as String] as? String, read(account).isEmpty else { continue }
             // Never ask for the login password over this: a key that can't be read quietly is typed in again.
             let get: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: old, kSecAttrAccount: account,
                                         kSecReturnData: true, kSecUseAuthenticationUI: kSecUseAuthenticationUISkip]
@@ -345,7 +352,7 @@ enum Rewriter {
         let output = try await complete(system: systemPrompt(action, length: length, count: count, notes: notes, hasText: hasText),
                                         text: hasText ? text : "(nothing selected)")
         let versions = parseVersions(output)
-        guard !versions.isEmpty else { throw RewordError(message: "The AI sent back nothing. Try again.") }
+        guard !versions.isEmpty else { throw YapsmithError(message: "The AI sent back nothing. Try again.") }
         return Array(versions.prefix(count)) // models sometimes send more than asked
     }
 
@@ -353,10 +360,10 @@ enum Rewriter {
     static func complete(system: String, text: String, timeout: TimeInterval = 60) async throws -> String {
         let settings = Settings.shared
         if settings.offlineMode { return try await onDevice(system: system, text: text) }
-        guard settings.hasKey else { throw RewordError(message: "Add a free AI key in Settings › AI to use this.") }
+        guard settings.hasKey else { throw YapsmithError(message: "Add a free AI key in Settings › AI to use this.") }
         let provider = settings.provider, model = settings.activeModel
         guard let url = URL(string: provider.baseURL + "chat/completions"), url.host != nil else {
-            throw RewordError(message: "The AI address in Settings › AI isn't valid.")
+            throw YapsmithError(message: "The AI address in Settings › AI isn't valid.")
         }
         var body: [String: Any] = ["messages": [["role": "system", "content": system], ["role": "user", "content": text]]]
         // OpenRouter's free models are flaky and each has its own daily cap; fall back to another free one.
@@ -377,7 +384,7 @@ enum Rewriter {
         Log.add("Model \(json["model"] ?? model), tokens in \(usage?["prompt_tokens"] ?? "?") out \(usage?["completion_tokens"] ?? "?")")
         let message = (json["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any]
         guard let output = message?["content"] as? String, !output.isEmpty else {
-            throw RewordError(message: "\(provider.name) sent back nothing. Try again, or pick another model in Settings › AI.")
+            throw YapsmithError(message: "\(provider.name) sent back nothing. Try again, or pick another model in Settings › AI.")
         }
         return output
     }
@@ -385,18 +392,18 @@ enum Rewriter {
     /// Offline mode's model: Apple's, on this Mac. Slower and simpler than the cloud, but nothing leaves the Mac.
     static func onDevice(system: String, text: String) async throws -> String {
         guard case .available = SystemLanguageModel.default.availability else {
-            throw RewordError(message: "Offline mode needs Apple Intelligence. Turn it on in System Settings › Apple Intelligence & Siri.")
+            throw YapsmithError(message: "Offline mode needs Apple Intelligence. Turn it on in System Settings › Apple Intelligence & Siri.")
         }
         Log.add("On-device model: \(text.count) characters")
         do { return try await LanguageModelSession(instructions: system).respond(to: text).content } catch {
-            throw RewordError(message: "The on-device model couldn't do this: \(error.localizedDescription)")
+            throw YapsmithError(message: "The on-device model couldn't do this: \(error.localizedDescription)")
         }
     }
 
     /// Chat models this key can use, best guess first (embedding, speech and image models left out).
     static func models(_ provider: Provider, key: String) async throws -> [String] {
         guard let url = URL(string: provider.baseURL + "models"), url.host != nil else {
-            throw RewordError(message: "The AI address isn't valid.")
+            throw YapsmithError(message: "The AI address isn't valid.")
         }
         let json = try await send(authorized(url, key: key, timeout: 20), provider: provider)
         let skip = ["embed", "tts", "image", "audio", "whisper", "guard", "moderation", "transcribe", "live", "vision", "safety"]
@@ -420,7 +427,7 @@ enum Rewriter {
     private static func authorized(_ url: URL, key: String, timeout: TimeInterval) -> URLRequest {
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.setValue("Bearer \(key.trimmingCharacters(in: .whitespacesAndNewlines))", forHTTPHeaderField: "Authorization")
-        request.setValue("Reword", forHTTPHeaderField: "X-Title")
+        request.setValue("Yapsmith", forHTTPHeaderField: "X-Title")
         return request
     }
 
@@ -429,7 +436,7 @@ enum Rewriter {
         let start = Date(), path = request.url?.lastPathComponent ?? ""
         do { (data, response) = try await URLSession.shared.data(for: request) } catch {
             Log.add("\(provider.name) \(path) failed: \(error.localizedDescription)")
-            throw RewordError(message: "Can't reach \(provider.name). Check your internet connection.")
+            throw YapsmithError(message: "Can't reach \(provider.name). Check your internet connection.")
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         // Gemini wraps errors in a list; the others use an object.
@@ -439,9 +446,9 @@ enum Rewriter {
         Log.add("\(provider.name) \(path) → \(status) in \(Int(Date().timeIntervalSince(start) * 1000)) ms\(detail.map { ": \($0)" } ?? "")")
         switch status {
         case 200..<300 where object != nil: return json
-        case 401, 403: throw RewordError(message: "\(provider.name) didn't accept the key. Check it in Settings › AI.")
-        case 429: throw RewordError(message: "Your free \(provider.name) limit is used up for now. Try again later, or switch provider in Settings › AI.")
-        default: throw RewordError(message: detail ?? "\(provider.name) sent an unexpected reply (\(status)).")
+        case 401, 403: throw YapsmithError(message: "\(provider.name) didn't accept the key. Check it in Settings › AI.")
+        case 429: throw YapsmithError(message: "Your free \(provider.name) limit is used up for now. Try again later, or switch provider in Settings › AI.")
+        default: throw YapsmithError(message: detail ?? "\(provider.name) sent an unexpected reply (\(status)).")
         }
     }
 }

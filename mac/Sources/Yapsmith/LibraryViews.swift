@@ -7,7 +7,7 @@ struct DictionaryView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                PageHeader(title: "Dictionary", subtitle: "Names and words Reword should always hear and spell right.")
+                PageHeader(title: "Dictionary", subtitle: "Names and words Yapsmith should always hear and spell right.")
                 RowGroup {
                     HStack(spacing: 8) {
                         TextField("Add a word", text: $word, prompt: Text("Add a word, like Kubernetes"))
@@ -38,7 +38,7 @@ struct DictionaryView: View {
                         .padding(.horizontal, 18).padding(.vertical, 14)
                     }
                 }
-                Text("Like “cuber nettys” → Kubernetes. Reword also adds names you fix by hand after dictating.")
+                Text("Like “cuber nettys” → Kubernetes. Yapsmith also adds names you fix by hand after dictating.")
                     .font(.callout).foregroundStyle(UI.secondary)
             }
             .columnPage()
@@ -100,7 +100,7 @@ struct NotesView: View {
     private func add() {
         let new = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !new.isEmpty else { return }
-        library.notes.insert(Note(text: new, app: "Reword"), at: 0)
+        library.notes.insert(Note(text: new, app: "Yapsmith"), at: 0)
         text = ""
     }
 }
@@ -113,7 +113,7 @@ struct SnippetsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                PageHeader(title: "Snippets", subtitle: "Say a short phrase while dictating and Reword types the full text. Use {date}, {time}, {day}, {clipboard} or {name} in it.")
+                PageHeader(title: "Snippets", subtitle: "Say a short phrase while dictating and Yapsmith types the full text. Use {date}, {time}, {day}, {clipboard} or {name} in it.")
 
                 HStack(alignment: .bottom, spacing: 12) {
                     VStack(alignment: .leading, spacing: 6) {
@@ -124,8 +124,8 @@ struct SnippetsView: View {
                     .frame(width: 200)
                     Image(systemName: "arrow.right").foregroundStyle(UI.tertiary).padding(.bottom, 6).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Reword types").font(.callout.weight(.medium)).foregroundStyle(UI.secondary)
-                        TextField("Reword types", text: $text, prompt: Text("Here's my calendar to pick a slot: …"), axis: .vertical)
+                        Text("Yapsmith types").font(.callout.weight(.medium)).foregroundStyle(UI.secondary)
+                        TextField("Yapsmith types", text: $text, prompt: Text("Here's my calendar to pick a slot: …"), axis: .vertical)
                             .textFieldStyle(.roundedBorder).lineLimit(1...4).labelsHidden()
                     }
                     Button("Add snippet") {
@@ -181,7 +181,7 @@ struct StylesView: View {
         let apps = history.apps
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                PageHeader(title: "App styles", subtitle: "When you dictate, Reword checks which app you're in and writes in that app's tone and language.")
+                PageHeader(title: "App styles", subtitle: "When you dictate, Yapsmith checks which app you're in and writes in that app's tone and language.")
 
                 HStack(spacing: 10) {
                     Image(systemName: "mic").foregroundStyle(UI.secondary).accessibilityHidden(true)
@@ -273,7 +273,7 @@ struct StylesView: View {
             }
             if !suggestions.isEmpty {
                 FlowLayout(spacing: 6) {
-                    Text("You've used Reword in").font(.callout).foregroundStyle(UI.secondary).frame(height: 28)
+                    Text("You've used Yapsmith in").font(.callout).foregroundStyle(UI.secondary).frame(height: 28)
                     ForEach(suggestions, id: \.self) { name in
                         Button { add(name) } label: {
                             HStack(spacing: 6) {

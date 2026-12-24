@@ -10,7 +10,7 @@ cd "$(dirname "$0")"
 
 VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Info.plist)
 TAG="v$VERSION"
-RELEASES=noorxhk/reword-releases
+RELEASES=ahsanfarooq210/yapsmith-releases
 if curl -fsS -o /dev/null "https://api.github.com/repos/$RELEASES/releases/tags/$TAG" 2>/dev/null; then
   echo "$TAG is already released. To ship a new one, bump the version in a release PR."; exit 0
 fi
@@ -30,22 +30,22 @@ if [ -n "$LAST" ]; then
   WORK=$(mktemp -d)
   curl -fsSL -o "$WORK/last.dmg" "$LAST"
   hdiutil attach -quiet -nobrowse -readonly -mountpoint "$WORK/mount" "$WORK/last.dmg"
-  mkdir "$WORK/installed" && ditto "$WORK/mount/Reword.app" "$WORK/installed/Reword.app"
+  mkdir "$WORK/installed" && ditto "$WORK/mount/Yapsmith.app" "$WORK/installed/Yapsmith.app"
   hdiutil detach -quiet "$WORK/mount"
   ID() { /usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$1/Contents/Info.plist"; }
-  if [ "$(ID "$WORK/installed/Reword.app")" != "$(ID build/Reword.app)" ]; then
-    # 0.5.3 changed the bundle ID once: copies before it refuse the update and open the release page instead.
+  if [ "$(ID "$WORK/installed/Yapsmith.app")" != "$(ID build/Yapsmith.app)" ]; then
+    # Installed copies refuse an update with another bundle ID and open the release page instead.
     echo "The bundle ID changed since the last release: installed copies must install this one by hand."
   else
-    build/Reword.app/Contents/MacOS/Reword --test-update "build/Reword-$VERSION.dmg" "$WORK/installed/Reword.app" | grep -q "update installed" \
+    build/Yapsmith.app/Contents/MacOS/Yapsmith --test-update "build/Yapsmith-$VERSION.dmg" "$WORK/installed/Yapsmith.app" | grep -q "update installed" \
       || { echo "This build isn't signed like the last release, so installed copies would refuse it."; exit 1; }
   fi
   rm -rf "$WORK"
   echo "Installs over ${LAST##*/}"
 fi
 
-git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || git tag -a "$TAG" -m "Reword $VERSION"
+git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || git tag -a "$TAG" -m "Yapsmith $VERSION"
 git push -q origin "$TAG" # only the tag: main changes through pull requests
 
-gh release create "$TAG" "build/Reword-$VERSION.dmg" --repo "$RELEASES" --title "Reword $VERSION" --notes-file release-notes.md
+gh release create "$TAG" "build/Yapsmith-$VERSION.dmg" --repo "$RELEASES" --title "Yapsmith $VERSION" --notes-file release-notes.md
 echo "Released $TAG: $(gh release view "$TAG" --repo "$RELEASES" --json url -q .url)"

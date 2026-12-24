@@ -101,7 +101,7 @@ struct HistoryView: View {
                     .padding(12).frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 9).fill(UI.subtle))
             }
-            labeled(entry.isVoice ? "What Reword typed" : "After") {
+            labeled(entry.isVoice ? "What Yapsmith typed" : "After") {
                 Group {
                     if ChangeText.mostlySame(parts, entry.original) {
                         Text(ChangeText.marked(parts.filter { $0.change != .removed }))
@@ -130,7 +130,7 @@ struct HistoryView: View {
     }
 }
 
-/// One entry on one line: app, what Reword typed, when. Before and after live in History's detail pane.
+/// One entry on one line: app, what Yapsmith typed, when. Before and after live in History's detail pane.
 struct HistoryLine: View {
     let entry: HistoryEntry
     let when: String

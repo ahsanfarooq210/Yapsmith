@@ -18,7 +18,7 @@ enum SetupStep: Int, CaseIterable, Identifiable {
 
     var detail: String {
         switch self {
-        case .accessibility: "Lets Reword type where your cursor is and read the text you select."
+        case .accessibility: "Lets Yapsmith type where your cursor is and read the text you select."
         case .microphone: "Your voice is turned into text on this Mac. It never leaves it."
         case .fnKey: "Otherwise fn opens the emoji picker. In Keyboard settings, change one menu:"
         case .language: "“Urdu + English” understands both, and the two mixed in one sentence."
@@ -29,7 +29,7 @@ enum SetupStep: Int, CaseIterable, Identifiable {
     /// The sidebar's setup card, when this is the next step.
     var hint: String {
         switch self {
-        case .accessibility: "Next: allow Accessibility so Reword can type for you."
+        case .accessibility: "Next: allow Accessibility so Yapsmith can type for you."
         case .microphone: "Next: allow the microphone."
         case .fnKey: "Next: free up the fn key so it stops opening the emoji picker."
         case .language: "Next: choose how you speak."
@@ -81,7 +81,7 @@ final class Setup: ObservableObject {
     }
 }
 
-/// First-run guide: each setup step with a live check, so a new user knows what's left and how to use Reword.
+/// First-run guide: each setup step with a live check, so a new user knows what's left and how to use Yapsmith.
 struct GetStartedView: View {
     @ObservedObject var settings: Settings
     @ObservedObject var nav: Navigation
@@ -93,7 +93,7 @@ struct GetStartedView: View {
             VStack(alignment: .leading, spacing: 26) {
                 VStack(alignment: .leading, spacing: 10) {
                     Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 56, height: 56).accessibilityHidden(true)
-                    Text("Set up Reword").font(.system(size: 28, weight: .semibold))
+                    Text("Set up Yapsmith").font(.system(size: 28, weight: .semibold))
                     Text("Hold \(Text.key("fn")) to dictate in any app. Select text and press \(Text.key("⌥2")) to rewrite it. Five steps and you're ready.")
                         .font(.system(size: 14)).foregroundStyle(UI.secondary)
                 }
@@ -136,7 +136,7 @@ struct GetStartedView: View {
 
                 HStack {
                     Spacer()
-                    Button("Go to Reword") { nav.tab = .home }
+                    Button("Go to Yapsmith") { nav.tab = .home }
                         .buttonStyle(.borderedProminent).tint(UI.accent).controlSize(.large)
                         .keyboardShortcut(.defaultAction)
                 }
@@ -238,7 +238,7 @@ struct GetStartedView: View {
                         .buttonStyle(.borderedProminent).tint(UI.accent)
                     Button("I've done it") { setup.fnMarkedDone = true }
                 }
-                Text("This ticks itself off when Reword sees the change.").font(.callout).foregroundStyle(UI.secondary)
+                Text("This ticks itself off when Yapsmith sees the change.").font(.callout).foregroundStyle(UI.secondary)
             }
         case .language:
             EmptyView() // always done

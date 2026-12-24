@@ -114,11 +114,11 @@ final class Dictation {
     private func begin() async {
         guard TextBridge.isTrusted(prompt: true) else {
             teardown()
-            return HUD.show("Allow Reword in Privacy & Security › Accessibility", .error)
+            return HUD.show("Allow Yapsmith in Privacy & Security › Accessibility", .error)
         }
         guard await AVCaptureDevice.requestAccess(for: .audio) else {
             teardown()
-            return HUD.show("Allow the microphone for Reword in Privacy & Security › Microphone", .error)
+            return HUD.show("Allow the microphone for Yapsmith in Privacy & Security › Microphone", .error)
         }
         app = Library.appName(NSWorkspace.shared.frontmostApplication?.localizedName)
         FocusedField.wakeAccessibility() // now, so Electron apps have their text boxes ready when fn is released
@@ -191,7 +191,7 @@ final class Dictation {
             }
         }
         HUD.show("Couldn't get a speech model. Check your internet connection and try again.", .error)
-        throw failure ?? RewordError(message: "Speech recognition isn't available on this Mac.")
+        throw failure ?? YapsmithError(message: "Speech recognition isn't available on this Mac.")
     }
 
     private func install(_ locale: Locale, code: String) async throws -> AVAudioFormat {
@@ -206,7 +206,7 @@ final class Dictation {
             HUD.show("\(Self.name(code)) speech model is ready", .done)
         }
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
-            throw RewordError(message: "Speech recognition isn't available on this Mac.")
+            throw YapsmithError(message: "Speech recognition isn't available on this Mac.")
         }
         readyFormats[code] = format
         return format
@@ -294,7 +294,7 @@ final class Dictation {
                                         into continuation: AsyncStream<AnalyzerInput>.Continuation) throws {
         let inputFormat = engine.inputNode.outputFormat(forBus: 0)
         guard inputFormat.sampleRate > 0, let converter = AVAudioConverter(from: inputFormat, to: format) else {
-            throw RewordError(message: "No microphone found. Pick one in Settings › Voice.")
+            throw YapsmithError(message: "No microphone found. Pick one in Settings › Voice.")
         }
         let block: AVAudioNodeTapBlock = { buffer, _ in
             if boost, let channels = buffer.floatChannelData {
@@ -323,7 +323,7 @@ final class Dictation {
             }
         }
         // AVAudioEngine raises an Objective-C exception, not a Swift error, when the mic changes format under it.
-        if let failure = RewordCatch({ engine.inputNode.installTap(onBus: 0, bufferSize: 4096, format: inputFormat, block: block) }) {
+        if let failure = YapsmithCatch({ engine.inputNode.installTap(onBus: 0, bufferSize: 4096, format: inputFormat, block: block) }) {
             throw TapError(reason: failure.localizedDescription)
         }
     }
@@ -620,7 +620,7 @@ enum DictationKey: String, CaseIterable {
     }
 }
 
-/// Watches the dictation key everywhere. Needs Accessibility, which Reword already asks for.
+/// Watches the dictation key everywhere. Needs Accessibility, which Yapsmith already asks for.
 @MainActor
 enum VoiceKeys {
     private static var fnDown = false

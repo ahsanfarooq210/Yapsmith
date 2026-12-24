@@ -2,11 +2,11 @@
 import PackageDescription
 
 let package = Package(
-    name: "Reword",
+    name: "Yapsmith",
     platforms: [.macOS(.v26)], // SpeechAnalyzer (dictation) and Foundation Models (on-device AI) need macOS 26
     targets: [
         .target(name: "ObjCCatch", path: "Sources/ObjCCatch"), // Objective-C exceptions from AVAudioEngine, as errors
-        .executableTarget(name: "Reword", dependencies: ["ObjCCatch"], path: "Sources/Reword")
+        .executableTarget(name: "Yapsmith", dependencies: ["ObjCCatch"], path: "Sources/Yapsmith")
     ],
     swiftLanguageModes: [.v5]
 )

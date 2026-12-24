@@ -1,6 +1,6 @@
 #import "ObjCCatch.h"
 
-NSError *RewordCatch(void (^block)(void)) {
+NSError *YapsmithCatch(void (^block)(void)) {
     @try {
         block();
         return nil;

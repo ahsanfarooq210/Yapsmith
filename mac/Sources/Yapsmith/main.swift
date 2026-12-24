@@ -25,18 +25,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         NSApp.mainMenu = Self.mainMenu()
         appearance = Settings.shared.$appearance.sink { $0.apply() } // now, and whenever Settings changes it
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "wand.and.stars", accessibilityDescription: "Reword")
+        statusItem.button?.image = NSImage(systemSymbolName: "wand.and.stars", accessibilityDescription: "Yapsmith")
 
         let menu = NSMenu()
         menu.delegate = self
-        usageItem = NSMenuItem(title: "Reword \(Updates.version)", action: nil, keyEquivalent: "")
+        usageItem = NSMenuItem(title: "Yapsmith \(Updates.version)", action: nil, keyEquivalent: "")
         usageItem.isEnabled = false
         menu.addItem(usageItem)
         updateItem = NSMenuItem(title: "Check for Updates…", action: #selector(updateNow), keyEquivalent: "")
         updateItem.target = self
         menu.addItem(updateItem)
         menu.addItem(.separator())
-        let open = NSMenuItem(title: "Open Reword", action: #selector(openHome), keyEquivalent: "")
+        let open = NSMenuItem(title: "Open Yapsmith", action: #selector(openHome), keyEquivalent: "")
         open.target = self
         menu.addItem(open)
         for action in Hotkeys.actions {
@@ -60,7 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
-        menu.addItem(NSMenuItem(title: "Quit Reword", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(title: "Quit Yapsmith", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         statusItem.menu = menu
 
         Hotkeys.run = { id in Task { await AppDelegate.perform(id) } }
@@ -102,7 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             entry.title = "\(action.title)    \(Hotkeys.shortcut(id).label)"
         }
         let settings = Settings.shared
-        usageItem.title = "Reword \(Updates.version) · " + (settings.offlineMode ? "offline" : settings.hasKey ? settings.provider.name : "dictation only (no AI key)")
+        usageItem.title = "Yapsmith \(Updates.version) · " + (settings.offlineMode ? "offline" : settings.hasKey ? settings.provider.name : "dictation only (no AI key)")
         writeInItem.title = settings.writeIn == nil ? "Write in" : "Write in: \(Settings.writeInTitle(settings.writeIn))"
         for choice in writeInItem.submenu?.items ?? [] where !choice.isSeparatorItem {
             choice.state = Settings.writeInChoices[choice.tag] == settings.writeIn ? .on : .off
@@ -158,13 +158,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             let morning = calendar.component(.hour, from: .now) >= 9 || !calendar.isDate(.now, inSameDayAs: Date(timeIntervalSince1970: week))
             if Settings.shared.weeklyRecap, morning, UserDefaults.standard.double(forKey: "recapWeek") != week {
                 UserDefaults.standard.set(week, forKey: "recapWeek")
-                if let line = History.shared.lastWeekRecap { await Updates.post("recap", "Your week with Reword", line) }
+                if let line = History.shared.lastWeekRecap { await Updates.post("recap", "Your week with Yapsmith", line) }
             }
             try? await Task.sleep(for: .seconds(3600))
         }
     }
 
-    /// Dev tool: `Reword.app/Contents/MacOS/Reword --dictation-test [audio]` runs real dictations from the mic without fn,
+    /// Dev tool: `Yapsmith.app/Contents/MacOS/Yapsmith --dictation-test [audio]` runs real dictations from the mic without fn,
     /// then quits. Alone, each is cancelled after 2 s (nothing typed, saved or sent). With an audio file, it's played
     /// through the speakers while the mic listens, and the dictation finishes normally: typed into the focused app,
     /// saved, and watched for fixes.
@@ -195,7 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         exit(0)
     }
 
-    /// Dev tool: `Reword.app/Contents/MacOS/Reword --tap-test` forces AVAudioEngine's tap exception (a second tap on the
+    /// Dev tool: `Yapsmith.app/Contents/MacOS/Yapsmith --tap-test` forces AVAudioEngine's tap exception (a second tap on the
     /// same bus) and checks it comes back as an error while the app, and the pill's main-actor timer, keep running.
     private static func tapTest() async {
         let engine = AVAudioEngine(), (_, input) = AsyncStream.makeStream(of: AnalyzerInput.self)
@@ -219,7 +219,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         await MainActor.run { showHome(.home) }
     }
 
-    // Shown, and kept in Notification Center, even while the Reword window is in front.
+    // Shown, and kept in Notification Center, even while the Yapsmith window is in front.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         [.banner, .list]
     }
@@ -233,14 +233,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 660),
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                                   backing: .buffered, defer: false)
-            window.title = "Reword"
+            window.title = "Yapsmith"
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
             window.isReleasedWhenClosed = false
             window.delegate = self
             window.contentView = NSHostingView(rootView: HomeView(nav: .shared, history: .shared, settings: .shared))
-            window.setFrameAutosaveName("RewordHome")
-            if !window.setFrameUsingName("RewordHome") { window.center() }
+            window.setFrameAutosaveName("YapsmithHome")
+            if !window.setFrameUsingName("YapsmithHome") { window.center() }
             homeWindow = window
         }
         NSApp.setActivationPolicy(.regular) // Dock icon and ⌘Tab while the window is open
@@ -253,7 +253,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let main = NSMenu()
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        appMenu.addItem(withTitle: "Quit Reword", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "Quit Yapsmith", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let edit = NSMenu(title: "Edit")
         edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
         edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
@@ -406,7 +406,7 @@ enum SelfTest {
     }
 }
 
-/// Dev tool: `Reword --snapshot <folder>` renders each screen to PNG without needing Screen Recording permission.
+/// Dev tool: `Yapsmith --snapshot <folder>` renders each screen to PNG without needing Screen Recording permission.
 @MainActor
 enum Snapshot {
     static func run(to folder: String) {
@@ -465,7 +465,7 @@ if let index = CommandLine.arguments.firstIndex(of: "--snapshot"), index + 1 < C
     exit(0)
 }
 
-/// Dev tool: `Reword --transcribe <audio file> <locale> [app]` prints what dictation hears and what it would type.
+/// Dev tool: `Yapsmith --transcribe <audio file> <locale> [app]` prints what dictation hears and what it would type.
 if let index = CommandLine.arguments.firstIndex(of: "--transcribe"), index + 2 < CommandLine.arguments.count {
     let args = CommandLine.arguments
     Task { @MainActor in
@@ -473,7 +473,7 @@ if let index = CommandLine.arguments.firstIndex(of: "--transcribe"), index + 2 <
         var start = Date()
         let raw = (try? await Dictation.transcribe(file: URL(fileURLWithPath: args[index + 1]), locale: args[index + 2])) ?? "(failed)"
         print(String(format: "heard (%.1fs): ", Date().timeIntervalSince(start)) + raw)
-        _ = useTestKey() // with REWORD_TEST_KEY the AI cleanup runs too; the Keychain is never read here
+        _ = useTestKey() // with YAPSMITH_TEST_KEY the AI cleanup runs too; the Keychain is never read here
         start = Date()
         let typed = await Cleanup.run(raw, app: index + 3 < args.count ? args[index + 3] : "Notes", fieldText: nil)
         print(String(format: "typed (%.1fs): ", Date().timeIntervalSince(start)) + typed)
@@ -482,7 +482,7 @@ if let index = CommandLine.arguments.firstIndex(of: "--transcribe"), index + 2 <
     RunLoop.main.run()
 }
 
-/// Dev tool: `Reword --test-update <dmg> <installed app>` runs the updater's swap on a copy, without relaunching.
+/// Dev tool: `Yapsmith --test-update <dmg> <installed app>` runs the updater's swap on a copy, without relaunching.
 if let index = CommandLine.arguments.firstIndex(of: "--test-update"), index + 2 < CommandLine.arguments.count {
     do {
         try Updates.replace(URL(fileURLWithPath: CommandLine.arguments[index + 2]), withAppIn: URL(fileURLWithPath: CommandLine.arguments[index + 1]))
@@ -493,7 +493,7 @@ if let index = CommandLine.arguments.firstIndex(of: "--test-update"), index + 2 
     exit(0)
 }
 
-/// Dev tool: `Reword --pill-test` shows each pill state and prints its size, so a broken pill is caught without dictating.
+/// Dev tool: `Yapsmith --pill-test` shows each pill state and prints its size, so a broken pill is caught without dictating.
 if CommandLine.arguments.contains("--pill-test") {
     MainActor.assumeIsolated {
         _ = NSApplication.shared

@@ -126,7 +126,7 @@ final class Palette: ObservableObject {
 
     private static func trusted() -> Bool {
         guard TextBridge.isTrusted(prompt: true) else {
-            HUD.show("Allow Reword in Privacy & Security › Accessibility", .error)
+            HUD.show("Allow Yapsmith in Privacy & Security › Accessibility", .error)
             return false
         }
         return true
@@ -209,7 +209,7 @@ struct PaletteView: View {
                     if palette.isWriting {
                         Text(palette.sourceApp.isEmpty ? "Write · nothing selected" : "Write in \(palette.sourceApp) · nothing selected")
                             .font(.system(size: 12)).foregroundStyle(UI.secondary)
-                        Text("Say what you want and Reword writes it where your cursor is.")
+                        Text("Say what you want and Yapsmith writes it where your cursor is.")
                             .font(.system(size: 13)).foregroundStyle(UI.ink.opacity(0.85)).lineLimit(1)
                     } else {
                         let words = palette.source.split(whereSeparator: \.isWhitespace).count

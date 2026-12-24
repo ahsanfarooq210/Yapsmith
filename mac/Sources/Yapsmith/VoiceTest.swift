@@ -1,6 +1,6 @@
 import AppKit
 
-/// `Reword --voice-test`: speaks test phrases with macOS voices into files, then runs them through the same
+/// `Yapsmith --voice-test`: speaks test phrases with macOS voices into files, then runs them through the same
 /// recognizer and cleanup that live dictation uses.
 @MainActor
 enum VoiceTest {
@@ -12,7 +12,7 @@ enum VoiceTest {
     }
 
     private static func speak(_ text: String, voice: String) throws -> URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("reword-\(UUID()).aiff")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("yapsmith-\(UUID()).aiff")
         let say = Process()
         say.executableURL = URL(fileURLWithPath: "/usr/bin/say")
         say.arguments = ["-v", voice, "-o", url.path, text]
@@ -22,7 +22,7 @@ enum VoiceTest {
     }
 
     static func run() async {
-        if !useTestKey() { print("No REWORD_TEST_KEY: AI cleanup steps fall back to the free on-device paths.") }
+        if !useTestKey() { print("No YAPSMITH_TEST_KEY: AI cleanup steps fall back to the free on-device paths.") }
         Settings.shared.cleanUpVoice = true
         print("Microphones: \(Microphones.all().map(\.name))")
 

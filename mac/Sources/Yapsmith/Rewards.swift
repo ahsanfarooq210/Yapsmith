@@ -75,10 +75,10 @@ final class Rewards: ObservableObject {
         Badge(id: "saved1h", title: "An hour back", detail: "Save an hour of typing", symbol: "clock.fill", kind: .time, goal: 3_600),
         Badge(id: "saved10h", title: "Ten hours back", detail: "Save ten hours of typing", symbol: "hourglass", kind: .time, goal: 36_000),
         Badge(id: "saved40h", title: "A work week back", detail: "Save 40 hours of typing", symbol: "briefcase.fill", kind: .time, goal: 144_000),
-        Badge(id: "streak3", title: "3-day streak", detail: "Use Reword 3 days in a row", symbol: "flame.fill", kind: .streak, goal: 3),
-        Badge(id: "streak7", title: "Week streak", detail: "Use Reword 7 days in a row", symbol: "flame.fill", kind: .streak, goal: 7),
-        Badge(id: "streak30", title: "Month streak", detail: "Use Reword 30 days in a row", symbol: "flame.circle.fill", kind: .streak, goal: 30),
-        Badge(id: "streak100", title: "100-day streak", detail: "Use Reword 100 days in a row", symbol: "bolt.fill", kind: .streak, goal: 100),
+        Badge(id: "streak3", title: "3-day streak", detail: "Use Yapsmith 3 days in a row", symbol: "flame.fill", kind: .streak, goal: 3),
+        Badge(id: "streak7", title: "Week streak", detail: "Use Yapsmith 7 days in a row", symbol: "flame.fill", kind: .streak, goal: 7),
+        Badge(id: "streak30", title: "Month streak", detail: "Use Yapsmith 30 days in a row", symbol: "flame.circle.fill", kind: .streak, goal: 30),
+        Badge(id: "streak100", title: "100-day streak", detail: "Use Yapsmith 100 days in a row", symbol: "bolt.fill", kind: .streak, goal: 100),
     ]
 
     private init() {

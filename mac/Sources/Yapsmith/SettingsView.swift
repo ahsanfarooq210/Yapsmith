@@ -36,7 +36,7 @@ struct SettingsView: View {
             guard settings.hasKey else { return }
             models = (try? await Rewriter.models(settings.provider, key: settings.apiKey)) ?? []
         }
-        .onChange(of: settings.devMode) { if settings.devMode { Log.add("Developer mode on · Reword \(Updates.version)") } }
+        .onChange(of: settings.devMode) { if settings.devMode { Log.add("Developer mode on · Yapsmith \(Updates.version)") } }
     }
 
     // One short page per topic, each a single group of rows with one line of help: nothing to scroll past.
@@ -56,8 +56,8 @@ struct SettingsView: View {
                 FormRow(title: "Appearance", detail: "The palette and the pill stay dark") {
                     HStack(spacing: 10) { ForEach(Appearance.allCases, id: \.self) { appearanceTile($0) } }
                 }
-                FormRow(title: "Open Reword at login", detail: loginError) {
-                    Toggle("Open Reword at login", isOn: Binding(get: { loginOn }, set: { on in
+                FormRow(title: "Open Yapsmith at login", detail: loginError) {
+                    Toggle("Open Yapsmith at login", isOn: Binding(get: { loginOn }, set: { on in
                         do { try LoginItem.set(on); loginError = nil } catch { loginError = error.localizedDescription }
                         loginOn = LoginItem.isOn
                     }))
@@ -173,7 +173,7 @@ struct SettingsView: View {
         RowGroup {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Your style").fontWeight(.medium)
-                Text("Notes Reword follows in every rewrite and cleanup").font(.callout).foregroundStyle(UI.secondary)
+                Text("Notes Yapsmith follows in every rewrite and cleanup").font(.callout).foregroundStyle(UI.secondary)
                 TextField("Tone notes", text: $settings.toneNotes,
                           prompt: Text("Warm but to the point. Short sentences. Keep my emojis."), axis: .vertical)
                     .textFieldStyle(.roundedBorder).lineLimit(3...6).labelsHidden()
@@ -220,10 +220,10 @@ struct SettingsView: View {
 
     private var advanced: some View {
         RowGroup {
-            FormRow(title: "Reword \(Updates.version)", detail: "Updates also arrive on their own, with a notification") {
+            FormRow(title: "Yapsmith \(Updates.version)", detail: "Updates also arrive on their own, with a notification") {
                 Button("Check for Updates") { Task { await Updates.installLatest() } }
             }
-            FormRow(title: "Keep a log", detail: "What Reword heard, sent and got back. Includes your text, never your key") {
+            FormRow(title: "Keep a log", detail: "What Yapsmith heard, sent and got back. Includes your text, never your key") {
                 Toggle("Keep a log", isOn: $settings.devMode).toggleStyle(.switch).labelsHidden()
             }
             if settings.devMode {

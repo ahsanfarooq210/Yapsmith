@@ -1,18 +1,18 @@
 import AppKit
 
-/// Tests read the key from the environment (REWORD_TEST_KEY, optional REWORD_TEST_PROVIDER / REWORD_TEST_MODEL)
+/// Tests read the key from the environment (YAPSMITH_TEST_KEY, optional YAPSMITH_TEST_PROVIDER / YAPSMITH_TEST_MODEL)
 /// and never touch the user's Keychain.
 @MainActor
 func useTestKey() -> Bool {
     Keychain.disabled = true
     let env = ProcessInfo.processInfo.environment
-    Settings.shared.provider = Provider(rawValue: env["REWORD_TEST_PROVIDER"] ?? "") ?? .openRouter
-    Settings.shared.apiKey = env["REWORD_TEST_KEY"] ?? ""
-    Settings.shared.model = env["REWORD_TEST_MODEL"] ?? ""
+    Settings.shared.provider = Provider(rawValue: env["YAPSMITH_TEST_PROVIDER"] ?? "") ?? .openRouter
+    Settings.shared.apiKey = env["YAPSMITH_TEST_KEY"] ?? ""
+    Settings.shared.model = env["YAPSMITH_TEST_MODEL"] ?? ""
     return Settings.shared.hasKey
 }
 
-/// `Reword --live-test`: runs every rewrite feature that works without clicks against the real AI provider.
+/// `Yapsmith --live-test`: runs every rewrite feature that works without clicks against the real AI provider.
 @MainActor
 enum LiveTest {
     private static var passed = 0, failed = 0
@@ -30,13 +30,13 @@ enum LiveTest {
         let english = "hey so i wanted to tell u that the deploy is gonna be late cuz the api tests are failing, will update u by evening"
         let roman = "bhai kal ki meeting cancel kr do mujhe bilkul time nahi hai, next week rakh lo"
         let settings = Settings.shared
-        guard useTestKey() else { return print("Set REWORD_TEST_KEY to run the live test.") }
+        guard useTestKey() else { return print("Set YAPSMITH_TEST_KEY to run the live test.") }
         settings.toneNotes = ""
 
         print("== Rewrites with \(settings.provider.name) · \(settings.activeModel) ==")
 
-        // REWORD_TEST_SKIP_ACTIONS=1 skips these 15 calls, which can use up a free per-minute limit before the later checks.
-        let skipActions = ProcessInfo.processInfo.environment["REWORD_TEST_SKIP_ACTIONS"] != nil
+        // YAPSMITH_TEST_SKIP_ACTIONS=1 skips these 15 calls, which can use up a free per-minute limit before the later checks.
+        let skipActions = ProcessInfo.processInfo.environment["YAPSMITH_TEST_SKIP_ACTIONS"] != nil
         for action in skipActions ? [] : Action.rewrite + Action.tones + Action.languages {
             let input = action.id == "to-english" ? roman : english
             let start = Date()
@@ -127,7 +127,7 @@ enum LiveTest {
 
 
         print("\n== Local pieces ==")
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("reword-history-test-\(UUID()).json")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("yapsmith-history-test-\(UUID()).json")
         let history = History(url: file)
         history.add(action: "Shorten", app: "Slack", original: "one two three", result: "one two")
         history.add(action: "Formalize", app: "Mail", original: "four five", result: "Four, five.")
@@ -139,7 +139,7 @@ enum LiveTest {
         check("Clear history", History(url: file).entries.isEmpty, "empty after clear")
         try? FileManager.default.removeItem(at: file)
 
-        let board = NSPasteboard(name: .init("reword-test-\(UUID())"))
+        let board = NSPasteboard(name: .init("yapsmith-test-\(UUID())"))
         board.clearContents()
         let item = NSPasteboardItem()
         item.setString("user's clipboard", forType: .string)

@@ -1,22 +1,23 @@
-Reword 0.5.3 gives the app its own name under the hood.
+Reword is now Yapsmith.
 
 ## What's new
-- **New app ID:** Reword now runs as `io.github.noorxhk.reword`. Your settings, dictionary, rewards and saved API keys move over by themselves the first time it opens.
+- **New name:** the app, its menu and its windows all say Yapsmith. It does everything Reword did.
+- **New app ID:** it runs as `io.github.ahsanfarooq210.yapsmith`. Your Reword settings, dictionary, history, rewards and saved API keys are copied over the first time it opens. If macOS won't hand over a saved key, paste it again in Settings › AI.
 
-## Please install this one by hand
-This version can't arrive through **Install update**, because the app ID changed. Install it once with the line below or the DMG. Updates work in one click again after that.
+## Coming from Reword
+Yapsmith is a separate app, so Reword can't update itself to it. Install it once with the line below or the DMG, then quit and delete Reword: with both running, each would type your dictation.
 
 Because macOS sees a new app, it asks again for:
-- **Accessibility** and **Microphone** permission (Reword's Get started tab walks you through both)
+- **Accessibility** and **Microphone** permission (Yapsmith's Get started tab walks you through both)
 - **Open at login**, if you used it: turn it on again in Settings
 
 ## Install
 Paste this in Terminal:
 
-    curl -fsSL https://raw.githubusercontent.com/noorxhk/reword-releases/main/install.sh | bash
+    curl -fsSL https://raw.githubusercontent.com/ahsanfarooq210/yapsmith-releases/main/install.sh | bash
 
-Or download the DMG below and drag Reword to Applications.
+Or download the DMG below and drag Yapsmith to Applications.
 
 **Needs** macOS 26 or later on an Apple silicon Mac (M1 or newer).
 
-Guide: https://noorxhk.github.io/reword-releases/
+Guide: https://ahsanfarooq210.github.io/yapsmith-releases/

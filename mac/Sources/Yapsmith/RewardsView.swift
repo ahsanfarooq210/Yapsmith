@@ -36,7 +36,7 @@ struct RewardsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                PageHeader(title: "Rewards", subtitle: "Badges for making Reword a habit. Counted on this Mac only.")
+                PageHeader(title: "Rewards", subtitle: "Badges for making Yapsmith a habit. Counted on this Mac only.")
                 StreakCard(rewards: rewards)
                 section("Weekly, monthly and quarterly") {
                     ForEach(Award.allCases, id: \.self) { award in

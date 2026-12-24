@@ -81,7 +81,7 @@ func background(width w: CGFloat, height h: CGFloat) -> NSBitmapImageRep {
         ]
         NSAttributedString(string: string, attributes: attributes).draw(in: NSRect(x: 0, y: y * k, width: w, height: (size + 8) * k))
     }
-    text("Drag Reword to Applications", size: 17, weight: .semibold, alpha: 0.92, y: 78)
+    text("Drag Yapsmith to Applications", size: 17, weight: .semibold, alpha: 0.92, y: 78)
     text("Then open it and follow the setup", size: 13, weight: .regular, alpha: 0.55, y: 52)
     NSGraphicsContext.restoreGraphicsState()
     return rep

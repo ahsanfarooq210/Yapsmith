@@ -25,14 +25,14 @@ jobs:
         id: version
         run: |
           version=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" mac/Info.plist)
-          if curl -fsS -o /dev/null "https://api.github.com/repos/noorxhk/reword-releases/releases/tags/v$version"; then
+          if curl -fsS -o /dev/null "https://api.github.com/repos/ahsanfarooq210/yapsmith-releases/releases/tags/v$version"; then
             echo "v$version is already released; nothing to ship."
             echo "new=false" >> "$GITHUB_OUTPUT"
           else
             echo "new=true" >> "$GITHUB_OUTPUT"
           fi
 
-      # Installed copies accept updates only from the same "Reword Dev" certificate, so CI signs with that one.
+      # Installed copies accept updates only from the same "Yapsmith Dev" certificate, so CI signs with that one.
       - name: Add the signing certificate
         if: steps.version.outputs.new == 'true'
         env:
@@ -53,5 +53,5 @@ jobs:
       - name: Build, check and publish
         if: steps.version.outputs.new == 'true'
         env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }} # can create releases in noorxhk/reword-releases
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }} # can create releases in ahsanfarooq210/yapsmith-releases
         run: mac/release.sh

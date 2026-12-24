@@ -29,7 +29,7 @@ final class History: ObservableObject {
     private let url: URL
 
     init(url: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Reword/history.json")) {
+            .appendingPathComponent("Yapsmith/history.json")) {
         self.url = url
         if let data = try? Data(contentsOf: url), let saved = try? JSONDecoder().decode([HistoryEntry].self, from: data) {
             entries = saved
