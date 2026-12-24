@@ -18,6 +18,8 @@ YAPSMITH_TEST_KEY=… .build/release/Yapsmith --voice-test   # dictation with ma
 
 `YAPSMITH_TEST_PROVIDER` (`gemini`, `groq`, `openRouter`) and `YAPSMITH_TEST_MODEL` choose the service. Tests never touch the Keychain.
 
+To work in Xcode, open `Yapsmith.xcodeproj`: ⌘R runs the app with the debugger, ⌘U runs the tests. Open the project, not `Package.swift`: run from the package, the app has no bundle and crashes at launch. The project follows the folders on disk, so new files need no setup. Releases are still built by `build.sh` from the package.
+
 Where the code is, in `Sources/Yapsmith`:
 
 - `main.swift`: starts the app, or a dev tool

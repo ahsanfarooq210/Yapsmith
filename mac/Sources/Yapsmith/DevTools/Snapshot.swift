@@ -23,11 +23,6 @@ enum Snapshot {
         } + [
             ("6-dictionary", { Navigation.shared.tab = .dictionary }, home, NSSize(width: 980, height: 660)),
             ("9-notes", { Navigation.shared.tab = .notes }, home, NSSize(width: 980, height: 660)),
-            ("10-rewards", { Navigation.shared.tab = .rewards }, home, NSSize(width: 980, height: 980)),
-            ("11-celebration", {}, {
-                AnyView(CelebrationView(item: .init(heading: "Your first milestone!", title: "1,000 words", detail: "Say 1,000 words",
-                                                    symbol: "text.bubble.fill", tint: UI.medalWords), more: 1) {})
-            }, NSSize(width: 360, height: 380)),
             ("7-snippets", { Navigation.shared.tab = .snippets }, home, NSSize(width: 980, height: 660)),
             ("8-styles", { Navigation.shared.tab = .styles }, home, NSSize(width: 980, height: 660)),
             ("4-palette", {}, paletteView, NSSize(width: 600, height: 620)),

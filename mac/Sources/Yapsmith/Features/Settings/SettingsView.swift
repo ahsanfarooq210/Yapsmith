@@ -72,9 +72,6 @@ struct SettingsView: View {
                     TextField("Your name", text: $settings.userName, prompt: Text(NSFullUserName()))
                         .textFieldStyle(.roundedBorder).labelsHidden().frame(width: 200)
                 }
-                FormRow(title: "Celebrate new awards", detail: "A medal animation when you earn a badge") {
-                    Toggle("Celebrate new awards", isOn: $settings.celebrate).toggleStyle(.switch).labelsHidden()
-                }
                 FormRow(title: "Weekly recap", detail: "A Monday notification with last week's time saved and words") {
                     Toggle("Weekly recap", isOn: $settings.weeklyRecap).toggleStyle(.switch).labelsHidden()
                 }

@@ -42,8 +42,6 @@ final class Settings: ObservableObject {
     /// What {name} types in snippets; empty uses the Mac account's full name.
     @Published var userName: String { didSet { defaults.set(userName, forKey: "userName") } }
     var name: String { userName.trimmingCharacters(in: .whitespaces).isEmpty ? NSFullUserName() : userName }
-    /// The medal animation when an award is earned.
-    @Published var celebrate: Bool { didSet { defaults.set(celebrate, forKey: "celebrate") } }
     /// A Monday notification with last week's numbers. Off until the user turns it on.
     @Published var weeklyRecap: Bool { didSet { defaults.set(weeklyRecap, forKey: "weeklyRecap") } }
     @Published var dictationKey: DictationKey { didSet { defaults.set(dictationKey.rawValue, forKey: "dictationKey") } }
@@ -87,7 +85,6 @@ final class Settings: ObservableObject {
         dictationKey = DictationKey(rawValue: defaults.string(forKey: "dictationKey") ?? "") ?? .fn
         tapToTalk = defaults.bool(forKey: "tapToTalk")
         weeklyRecap = defaults.bool(forKey: "weeklyRecap")
-        celebrate = defaults.object(forKey: "celebrate") as? Bool ?? true
         userName = defaults.string(forKey: "userName") ?? ""
     }
 }

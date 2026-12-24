@@ -186,6 +186,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
             window.isReleasedWhenClosed = false
+            // Without this, opening the window while a full-screen app is in front left it on the desktop, out of sight:
+            // becoming a regular app (below) moves it there, and macOS stayed on the full-screen app.
+            window.collectionBehavior.insert(.moveToActiveSpace)
             window.delegate = self
             window.contentView = NSHostingView(rootView: HomeView(nav: .shared, history: .shared, settings: .shared))
             window.setFrameAutosaveName("YapsmithHome")

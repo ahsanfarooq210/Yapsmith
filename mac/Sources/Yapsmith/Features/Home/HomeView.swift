@@ -33,7 +33,6 @@ struct HomeView: View {
         case .start, .home: DashboardView(nav: nav, history: history, settings: settings)
         case .history: HistoryView(history: history)
         case .notes: NotesView(library: library)
-        case .rewards: RewardsView(rewards: .shared)
         case .dictionary: DictionaryView(library: library)
         case .snippets: SnippetsView(library: library)
         case .styles: StylesView(library: library, history: history)
@@ -58,7 +57,6 @@ struct HomeView: View {
                 navRow(.home)
                 navRow(.history)
                 navRow(.notes, count: library.notes.count)
-                navRow(.rewards)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text("Library").font(.caption.weight(.medium)).foregroundStyle(UI.tertiary).padding(.horizontal, 10).padding(.bottom, 4)

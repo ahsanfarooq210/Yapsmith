@@ -2,7 +2,7 @@ Reword is now Yapsmith.
 
 ## What's new
 - **New name:** the app, its menu and its windows all say Yapsmith. It does everything Reword did.
-- **New app ID:** it runs as `io.github.ahsanfarooq210.yapsmith`. Your Reword settings, dictionary, history, rewards and saved API keys are copied over the first time it opens. If macOS won't hand over a saved key, paste it again in Settings › AI.
+- **New app ID:** it runs as `io.github.ahsanfarooq210.yapsmith`. Your Reword settings, dictionary, history and saved API keys are copied over the first time it opens. If macOS won't hand over a saved key, paste it again in Settings › AI.
 
 ## Coming from Reword
 Yapsmith is a separate app, so Reword can't update itself to it. Install it once with the line below or the DMG, then quit and delete Reword: with both running, each would type your dictation.

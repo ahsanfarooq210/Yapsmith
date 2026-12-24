@@ -21,7 +21,6 @@ struct DashboardView: View {
                     .help("The language you speak")
                 }
                 hero
-                StreakCard(rewards: .shared) { nav.tab = .rewards }
                 tryIt
                 recent
             }

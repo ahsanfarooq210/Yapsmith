@@ -36,12 +36,9 @@ final class History: ObservableObject {
     }
 
     func add(action: String, app: String, original: String, result: String, kind: String? = nil, seconds: Double? = nil) {
-        // Loaded first: its first run counts what History has, which mustn't include this entry yet. Tests use their own History.
-        let rewards = url == Self.defaultURL ? Rewards.shared : nil
         entries.insert(HistoryEntry(date: .now, action: action, app: app, original: original, result: result, kind: kind, seconds: seconds), at: 0)
         entries = Array(entries.prefix(500))
         save()
-        rewards?.record(entries[0])
     }
 
     /// Everything goes, including files set aside as unreadable: they hold the user's words too.
@@ -94,20 +91,6 @@ final class History: ObservableObject {
         guard let lastWeek = calendar.date(byAdding: .weekOfYear, value: -1, to: .now),
               let week = calendar.dateInterval(of: .weekOfYear, for: lastWeek) else { return nil }
         return Self.recap(entries.filter { week.contains($0.date) })
-    }
-
-    /// Days in a row with a dictation or rewrite, counting back from today (or yesterday, so it survives the morning).
-    var streak: Int { Self.streak(Set(entries.map { Calendar.current.startOfDay(for: $0.date) }), today: .now) }
-    nonisolated static func streak(_ days: Set<Date>, today: Date) -> Int {
-        let calendar = Calendar.current
-        var day = calendar.startOfDay(for: today)
-        if !days.contains(day) { day = calendar.date(byAdding: .day, value: -1, to: day)! }
-        var count = 0
-        while days.contains(day) {
-            count += 1
-            day = calendar.date(byAdding: .day, value: -1, to: day)!
-        }
-        return count
     }
 
     var topAction: String? {
