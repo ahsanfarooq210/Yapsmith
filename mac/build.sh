@@ -13,6 +13,7 @@ cp .build/release/Yapsmith "$APP/Contents/MacOS/Yapsmith"
 cp Info.plist "$APP/Contents/Info.plist"
 mkdir -p "$APP/Contents/Resources"
 cp Assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+cp -R Sources/Yapsmith/Resources/Fonts "$APP/Contents/Resources/Fonts"
 # A stable signing identity keeps the Accessibility permission across rebuilds; ad-hoc signing ("-") loses it every time.
 # Create "Yapsmith Dev" once in Keychain Access (see README). shortcut: swap for a Developer ID before shipping to others.
 IDENTITY="-"
