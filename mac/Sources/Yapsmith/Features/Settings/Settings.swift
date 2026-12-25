@@ -3,7 +3,7 @@ import Foundation
 
 final class Settings: ObservableObject {
     static let shared = Settings()
-    private let defaults = UserDefaults.standard
+    private let defaults = UserDefaults.app
 
     @Published var provider: Provider {
         didSet {
@@ -31,7 +31,7 @@ final class Settings: ObservableObject {
     static let writeInChoices: [Script?] = [nil, .romanUrdu, .urdu, .english, .auto]
 
     nonisolated static func writeInTitle(_ script: Script?) -> String {
-        script.map { $0 == .auto ? "As spoken" : $0.rawValue } ?? "Each app's style"
+        script.map { $0 == .auto ? "As spoken" : $0.rawValue } ?? "Each app’s style"
     }
 
     /// ⌥7 steps through the ones people switch between; "As spoken" stays in the menu.
@@ -39,7 +39,7 @@ final class Settings: ObservableObject {
         let cycle: [Script?] = [nil, .romanUrdu, .urdu, .english]
         return cycle[((cycle.firstIndex(of: script) ?? 0) + 1) % cycle.count]
     }
-    /// What {name} types in snippets; empty uses the Mac account's full name.
+    /// What {name} types in phrases; empty uses the Mac account's full name.
     @Published var userName: String { didSet { defaults.set(userName, forKey: "userName") } }
     var name: String { userName.trimmingCharacters(in: .whitespaces).isEmpty ? NSFullUserName() : userName }
     /// A Monday notification with last week's numbers. Off until the user turns it on.
@@ -54,7 +54,7 @@ final class Settings: ObservableObject {
     var hasKey: Bool { !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     /// Rewrites work with a cloud key, or on this Mac in Offline mode.
     var canRewrite: Bool { hasKey || offlineMode }
-    /// What the palette, Home and the menu bar say is doing the AI work.
+    /// What the palette, the title bar and the menu bar say is doing the AI work.
     var aiLabel: String { offlineMode ? "On this Mac · offline" : hasKey ? "\(provider.name) · \(activeModel)" : "No AI key" }
     var activeModel: String { model.isEmpty || Self.retired.contains(model) ? provider.fallbackModel : model }
     /// Groq shut these down on 2026-08-16; a key tested before then may still have one saved.

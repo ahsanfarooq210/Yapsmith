@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// The icon macOS shows for an app, found by the name History and App styles store ("Slack", "Mail").
+/// The icon macOS shows for an app, found by the name History and Style store ("Slack", "Mail").
 @MainActor
 enum AppIcons {
     private static var cache: [String: NSImage?] = [:]

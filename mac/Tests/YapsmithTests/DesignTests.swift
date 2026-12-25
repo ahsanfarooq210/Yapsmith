@@ -17,7 +17,7 @@ struct DesignTests {
     @Test("SVG paths") func svgPaths() {
         #expect(CGPath.svg("M10 20H30V50H10Z").boundingBoxOfPath == CGRect(x: 10, y: 20, width: 20, height: 30))
         #expect(CGPath.svg("M0 0c10 0 10 0 20 5s10 5 20-5").currentPoint == CGPoint(x: 40, y: 0), "relative curves, numbers run together")
-        #expect(Songbird.tile.boundingBoxOfPath == CGRect(x: 0, y: 0, width: 100, height: 100))
+        #expect(Mark.tile.boundingBoxOfPath == CGRect(x: 0, y: 0, width: 100, height: 100))
     }
 
     @Test("Marked changes keep the text as it was") func markedChanges() {

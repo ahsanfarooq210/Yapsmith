@@ -42,11 +42,11 @@ enum CommandLineTools {
                 _ = NSApplication.shared
                 let states: [(String, () -> Void)] = [
                     ("rest", { HUD.hide() }),
-                    ("listening", { HUD.listen(.dictate, since: .now) }),
-                    ("hands-free", { HUD.listen(.handsFree, since: .now) }),
-                    ("command", { HUD.listen(.command, since: .now) }),
+                    ("listening", { HUD.listen(.dictate, since: .now, app: "Slack", how: "Casual, Roman Urdu") }),
+                    ("hands-free", { HUD.listen(.handsFree, since: .now, app: "Slack", how: "Casual") }),
+                    ("command", { HUD.listen(.command, since: .now, app: "Slack", how: "") }),
                     ("Writing…", { HUD.show("Writing…", .progress) }),
-                    ("Done · ⌘Z to undo", { HUD.show("Done · ⌘Z to undo", .done) }),
+                    ("Done", { HUD.show("Done", .done, badge: "⌘Z") }),
                     ("copy card", { HUD.offer("Kal 6 baje milte hain, aur report bhi saath le aana.") }),
                 ]
                 for (name, show) in states {

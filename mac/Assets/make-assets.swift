@@ -1,5 +1,5 @@
-// Draws the app icon and the DMG background. The logo is the app's own Songbird.swift, so run from mac/:
-// cat Sources/Yapsmith/Design/{SVGPath,Songbird}.swift Assets/make-assets.swift > /tmp/make-assets.swift && swift /tmp/make-assets.swift
+// Draws the app icon and the DMG background. The logo is the app's own Mark.swift, so run from mac/:
+// cat Sources/Yapsmith/Design/{SVGPath,Mark}.swift Assets/make-assets.swift > /tmp/make-assets.swift && swift /tmp/make-assets.swift
 // Writes Assets/AppIcon.icns, Assets/AppIcon-256.png and Assets/dmg-background.tiff (1x + 2x); build.sh uses the first and last.
 import AppKit
 
@@ -33,11 +33,11 @@ func icon(_ s: CGFloat) {
     context.saveGState()
     context.setShadow(offset: CGSize(width: 0, height: -12 * scale), blur: 28 * scale, color: NSColor.black.withAlphaComponent(0.35).cgColor)
     context.scaleBy(x: tile / 100, y: tile / 100)
-    context.addPath(Songbird.tile)
-    context.setFillColor(NSColor(hex: 0x0A5236).cgColor)
+    context.addPath(Mark.tile)
+    context.setFillColor(NSColor(hex: 0x16254A).cgColor)
     context.fillPath()
     context.restoreGState()
-    Songbird.draw(in: context, size: tile, small: s <= 32)
+    Mark.draw(in: context, size: tile, small: s <= 64)
 }
 
 /// 640×400 window: app on the left, Applications on the right, arrow between (icon centers at x 170 and 470, y 190 from top).
@@ -47,26 +47,8 @@ func background(width w: CGFloat, height h: CGFloat) -> NSBitmapImageRep {
     let k = w / 640
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-    let context = NSGraphicsContext.current!.cgContext
-    NSColor(hex: 0xFDF0E9).setFill()
+    NSColor(hex: 0xF6F7F9).setFill()
     NSRect(x: 0, y: 0, width: w, height: h).fill()
-
-    // The app's hills (Meadow.swift) along the bottom 130 points, under the icons' labels.
-    context.saveGState()
-    context.translateBy(x: 0, y: 130 * k)
-    context.scaleBy(x: w / 756, y: -130 * k / 312)
-    let hills: [(String, UInt32)] = [
-        ("M0 214C120 206 190 150 330 158S560 226 756 150V312H0Z", 0xD9F1CE),
-        ("M0 196c110 0 170 62 300 60s260-66 456-34V312H0Z", 0x9FDD96),
-        ("M0 262c140-26 220 12 340 14s250-52 416-22V312H0Z", 0x2FA968),
-        ("M0 292c180 14 300-22 450-14s200 22 306-2V312H0Z", 0x0F7048),
-    ]
-    for (path, color) in hills {
-        context.addPath(.svg(path))
-        context.setFillColor(NSColor(hex: color).cgColor)
-        context.fillPath()
-    }
-    context.restoreGState()
 
     let y = h - 190 * k
     let arrow = NSBezierPath()
@@ -78,10 +60,10 @@ func background(width w: CGFloat, height h: CGFloat) -> NSBitmapImageRep {
     arrow.lineWidth = 6 * k
     arrow.lineCapStyle = .round
     arrow.lineJoinStyle = .round
-    NSColor(hex: 0x0F7048).setStroke()
+    NSColor(hex: 0x243B66).setStroke()
     arrow.stroke()
 
-    for weight in ["Medium", "Bold"] {
+    for weight in ["Medium", "SemiBold"] {
         CTFontManagerRegisterFontsForURL(URL(fileURLWithPath: "Sources/Yapsmith/Resources/Fonts/DMSans-\(weight).ttf") as CFURL, .process, nil)
     }
     func text(_ string: String, size: CGFloat, font: String, top: CGFloat) {
@@ -89,12 +71,12 @@ func background(width w: CGFloat, height h: CGFloat) -> NSBitmapImageRep {
         style.alignment = .center
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont(name: font, size: size * k) ?? .systemFont(ofSize: size * k),
-            .foregroundColor: NSColor(hex: 0x123B2A), .paragraphStyle: style,
+            .foregroundColor: NSColor(hex: 0x161C27), .paragraphStyle: style,
         ]
         NSAttributedString(string: string, attributes: attributes)
             .draw(in: NSRect(x: 0, y: h - (top + size + 8) * k, width: w, height: (size + 8) * k))
     }
-    text("Drag Yapsmith to Applications", size: 20, font: "DMSans-Bold", top: 30)
+    text("Drag Yapsmith to Applications", size: 20, font: "DMSans-SemiBold", top: 30)
     text("Then open it and follow the setup", size: 14, font: "DMSans-Medium", top: 60)
     NSGraphicsContext.restoreGraphicsState()
     return rep

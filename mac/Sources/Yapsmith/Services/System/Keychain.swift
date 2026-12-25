@@ -35,13 +35,16 @@ enum Keychain {
         var found: AnyObject?
         let list: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecMatchLimit: kSecMatchLimitAll, kSecReturnAttributes: true]
         guard SecItemCopyMatching(list as CFDictionary, &found) == errSecSuccess else { return }
+        // Never ask for the login password over this: a key that can't be read quietly is typed in again. This is deprecated,
+        // but kSecUseAuthenticationUISkip doesn't stop the login Keychain's prompt, which held up the first launch.
+        SecKeychainSetUserInteractionAllowed(false)
+        defer { SecKeychainSetUserInteractionAllowed(true) }
         let service = { (item: [String: Any]) in item[kSecAttrService as String] as? String ?? "" }
         for item in (found as? [[String: Any]] ?? []).sorted(by: { a, b in service(a) == "\(lastID).ai" && service(b) != service(a) }) {
             let old = service(item)
-            guard old.hasSuffix(".reword.ai"), let account = item[kSecAttrAccount as String] as? String, read(account).isEmpty else { continue }
-            // Never ask for the login password over this: a key that can't be read quietly is typed in again.
-            let get: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: old, kSecAttrAccount: account,
-                                        kSecReturnData: true, kSecUseAuthenticationUI: kSecUseAuthenticationUISkip]
+            guard old.hasSuffix(".reword.ai"), let account = item[kSecAttrAccount as String] as? String,
+                  SecItemCopyMatching(query(account) as CFDictionary, nil) == errSecItemNotFound else { continue } // keep a key that's already here
+            let get: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: old, kSecAttrAccount: account, kSecReturnData: true]
             var data: AnyObject?
             if SecItemCopyMatching(get as CFDictionary, &data) == errSecSuccess, let data = data as? Data {
                 save(String(decoding: data, as: UTF8.self), for: account)

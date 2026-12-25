@@ -1,71 +1,87 @@
+import AppKit
 import AVFoundation
 import Combine
 
-/// The setup steps, in order. Setup knows which are done; Get started and the sidebar card show them.
-enum SetupStep: Int, CaseIterable, Identifiable {
-    case accessibility = 1, microphone, fnKey, language, aiKey
+/// The setup guide's pages, in order.
+enum SetupStep: Int, Identifiable {
+    case microphone = 1, accessibility, fnKey, tryIt, aiKey, done
     var id: Self { self }
 
-    var title: String {
+    /// The numbered ones; `done` is the page after them.
+    static let steps: [SetupStep] = [.microphone, .accessibility, .fnKey, .tryIt, .aiKey]
+
+    var next: SetupStep { SetupStep(rawValue: rawValue + 1) ?? .done }
+
+    var name: String {
         switch self {
-        case .accessibility: "Allow Accessibility"
-        case .microphone: "Allow the microphone"
-        case .fnKey: "Free up the fn key"
-        case .language: "Choose how you speak"
-        case .aiKey: "Add a free AI key"
+        case .microphone: "Microphone"
+        case .accessibility: "Accessibility"
+        case .fnKey: "fn key"
+        case .tryIt: "Try it"
+        case .aiKey: "AI key"
+        case .done: "Done"
         }
     }
 
-    var detail: String {
+    /// What's wrong while it isn't done, for the Journal.
+    var problem: String {
         switch self {
-        case .accessibility: "Lets Yapsmith type where your cursor is and read the text you select."
-        case .microphone: "Your voice is turned into text on this Mac. It never leaves it."
-        case .fnKey: "Otherwise fn opens the emoji picker. In Keyboard settings, change one menu:"
-        case .language: "“Urdu + English” understands both, and the two mixed in one sentence."
-        case .aiKey: "Removes “um”s, fixes take-backs like “scratch that”, and unlocks rewriting. Takes about a minute."
+        case .microphone: "Yapsmith can’t hear you. The microphone is off."
+        case .accessibility: "Yapsmith can’t type for you. Accessibility is off."
+        case .fnKey: "The fn key still opens the emoji picker."
+        case .tryIt, .aiKey, .done: ""
         }
     }
 
-    /// The sidebar's setup card, when this is the next step.
-    var hint: String {
-        switch self {
-        case .accessibility: "Next: allow Accessibility so Yapsmith can type for you."
-        case .microphone: "Next: allow the microphone."
-        case .fnKey: "Next: free up the fn key so it stops opening the emoji picker."
-        case .language: "Next: choose how you speak."
-        case .aiKey: "Optional: add a free AI key to rewrite text."
+    /// The System Settings page where it's changed.
+    func openSystemSettings() {
+        let page: String? = switch self {
+        case .microphone: "com.apple.preference.security?Privacy_Microphone"
+        case .accessibility: "com.apple.preference.security?Privacy_Accessibility"
+        case .fnKey: "com.apple.Keyboard-Settings.extension"
+        case .tryIt, .aiKey, .done: nil
         }
+        if let url = page.flatMap({ URL(string: "x-apple.systempreferences:\($0)") }) { NSWorkspace.shared.open(url) }
     }
 }
 
-/// Which setup steps are done. macOS sends no event when these change, so the window checks every second while open.
+/// Which setup steps are done. macOS sends no event when these change, so the windows check every second while open.
 @MainActor
 final class Setup: ObservableObject {
     static let shared = Setup()
     @Published private var trusted = TextBridge.isTrusted(prompt: false)
     @Published private var micAllowed = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
     @Published private var fnFree = Setup.fnIsFree
-    @Published var fnMarkedDone = UserDefaults.standard.bool(forKey: "fnStepDone") {
-        didSet { UserDefaults.standard.set(fnMarkedDone, forKey: "fnStepDone") }
+    @Published var fnMarkedDone = UserDefaults.app.bool(forKey: "fnStepDone") {
+        didSet { UserDefaults.app.set(fnMarkedDone, forKey: "fnStepDone") }
+    }
+
+    /// The guide was gone through to its end, with or without a key, so it doesn't open again on its own.
+    static var finished: Bool {
+        get { UserDefaults.app.bool(forKey: "setupFinished") }
+        set { UserDefaults.app.set(newValue, forKey: "setupFinished") }
     }
 
     /// System Settings › Keyboard › "Press 🌐 key to": 0 is Do Nothing. Newer macOS keeps it elsewhere, so the user can also tick it off.
     static var fnIsFree: Bool { UserDefaults(suiteName: "com.apple.HIToolbox")?.object(forKey: "AppleFnUsageType") as? Int == 0 }
 
-    /// The AI key comes from Settings, so a view showing setup should observe Settings too.
+    /// The key and dictations come from elsewhere, so a view showing setup should observe Settings and History too.
     func isDone(_ step: SetupStep) -> Bool {
-        switch step {
-        case .accessibility: trusted
+        if Demo.isOn, step != .aiKey { return !Demo.missing.contains(step) }
+        return switch step {
         case .microphone: micAllowed
+        case .accessibility: trusted
         case .fnKey: fnFree || fnMarkedDone || Settings.shared.dictationKey != .fn
-        case .language: true // Urdu + English by default; still editable
+        case .tryIt: History.shared.entries.contains(where: \.isVoice)
         case .aiKey: Settings.shared.hasKey
+        case .done: Self.finished
         }
     }
 
-    var doneCount: Int { SetupStep.allCases.filter(isDone).count }
-    /// The first step still to do, nil once everything is set up.
-    var next: SetupStep? { SetupStep.allCases.first { !isDone($0) } }
+    /// The first thing that keeps dictation from working. nil once it does.
+    var missing: SetupStep? { [.microphone, .accessibility, .fnKey].first { !isDone($0) } }
+    /// Where the guide picks up.
+    var next: SetupStep { SetupStep.steps.first { !isDone($0) } ?? .done }
 
     func watch() async {
         while !Task.isCancelled {

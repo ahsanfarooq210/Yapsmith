@@ -31,11 +31,11 @@ enum DictionaryLearning {
 
     private static func learn(_ words: [String]) {
         Library.shared.words.append(contentsOf: words)
-        Log.add("Learned \(words.map { "\"\($0)\"" }.joined(separator: ", ")) into the Dictionary")
-        HUD.show("Added \(words.map { "“\($0)”" }.joined(separator: ", ")) · click to undo", .done) {
+        Log.add("Learned \(words.map { "\"\($0)\"" }.joined(separator: ", ")) into Words")
+        HUD.show("Added \(words.map { "“\($0)”" }.joined(separator: ", ")) to your words", .done, badge: "Undo") {
             Library.shared.words.removeAll(where: words.contains)
             Log.add("Undid learning \(words.joined(separator: ", "))")
-            HUD.show("Removed from Dictionary", .done)
+            HUD.show("Removed from your words", .done)
         }
     }
 

@@ -6,7 +6,7 @@ enum Log {
     static let url = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Logs/Yapsmith/yapsmith.log")
     private static let queue = DispatchQueue(label: "yapsmith.log")
-    static var isOn: Bool { UserDefaults.standard.bool(forKey: "devMode") }
+    static var isOn: Bool { UserDefaults.app.bool(forKey: "devMode") }
 
     static func add(_ message: String) {
         guard isOn else { return }

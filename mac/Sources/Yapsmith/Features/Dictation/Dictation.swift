@@ -59,7 +59,7 @@ final class Dictation {
             stopAudio()
             await analyzer?.cancelAndFinishNow()
             teardown()
-            if quietly { HUD.hide() } else { HUD.show("Cancelled", .done) }
+            if quietly { HUD.hide() } else { HUD.show("Cancelled", .info("xmark")) }
         }
     }
 
@@ -80,7 +80,8 @@ final class Dictation {
             try await startRecognizer()
             startedAt = Date()
             Log.add("Listening: \(mode), \(listening), in \(app)")
-            HUD.listen(mode, since: startedAt)
+            let outcome = Library.shared.outcome(in: app)
+            HUD.listen(mode, since: startedAt, app: app, how: AppStyle.summary(outcome.tone, outcome.script))
         } catch {
             stopAudio()
             teardown()
@@ -246,7 +247,7 @@ final class Dictation {
                                         into continuation: AsyncStream<AnalyzerInput>.Continuation) throws {
         let inputFormat = engine.inputNode.outputFormat(forBus: 0)
         guard inputFormat.sampleRate > 0, let converter = AVAudioConverter(from: inputFormat, to: format) else {
-            throw YapsmithError(message: "No microphone found. Pick one in Settings › Voice.")
+            throw YapsmithError(message: "No microphone found. Pick one in Settings › Listening.")
         }
         let block: AVAudioNodeTapBlock = { buffer, _ in
             if boost, let channels = buffer.floatChannelData {
@@ -291,7 +292,7 @@ final class Dictation {
 
     private func finish(_ raw: String, mode: Mode, app: String, fieldText: String?, selection: String?, seconds: Double) async {
         Log.add(String(format: "Heard (%.1fs): %@", seconds, raw))
-        guard !raw.isEmpty else { return HUD.show("Didn't catch that. Try again.", .error) }
+        guard !raw.isEmpty else { return HUD.show("Didn’t catch that. Try again.", .error) }
         switch mode {
         case .dictate, .handsFree:
             let text = await Cleanup.withSnippets(raw, Library.shared.snippets) { await Cleanup.run($0, app: app, fieldText: fieldText) }
@@ -305,12 +306,11 @@ final class Dictation {
             Log.add("Typed: \(text)")
             History.shared.add(action: "Dictation", app: app, original: raw, result: text, kind: "voice", seconds: seconds)
             let saved = History.timeSaved(words: raw.split(whereSeparator: \.isWhitespace).count, speaking: seconds)
-            HUD.show(saved < 1 ? "Done · ⌘Z to undo" : "+\(History.short(saved)) saved · ⌘Z to undo", .done)
+            HUD.show(saved < 1 ? "Done" : "+\(History.short(saved)) saved", .done, badge: "⌘Z")
             Task { await DictionaryLearning.watch(pasted: text, app: app) }
         case .command:
             if let selection, !selection.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 HUD.hide()
-                guard KeyGate.allow("Voice commands") else { return }
                 Palette.shared.openVoiceCommand(raw, on: selection, app: app)
             } else {
                 // Nothing selected: treat it as a question, like Wispr's Command Mode.
@@ -318,7 +318,7 @@ final class Dictation {
                     return HUD.show("Offline mode is on: select text for a voice command", .error)
                 }
                 NSWorkspace.shared.open(link)
-                HUD.show("Asked Perplexity", .done)
+                HUD.show("Asked Perplexity", .info("magnifyingglass"))
             }
         }
     }

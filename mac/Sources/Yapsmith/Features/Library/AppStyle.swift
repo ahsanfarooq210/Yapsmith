@@ -23,9 +23,9 @@ enum CleanupLevel: String, Codable, CaseIterable {
 
     var detail: String {
         switch self {
-        case .light: "Your words as you said them, minus fillers and stutters"
-        case .balanced: "Also fixes take-backs like “scratch that” and spoken lists"
-        case .polished: "Also smooths the grammar so it reads well"
+        case .light: "Your words as you said them, minus fillers and stutters."
+        case .balanced: "Cleans up fillers, take-backs like “scratch that” and spoken lists."
+        case .polished: "Cleans everything up and smooths the grammar so it reads well."
         }
     }
 }
@@ -35,5 +35,10 @@ struct AppStyle: Codable, Identifiable, Hashable {
     var app: String
     var tone: Tone
     var script: Script
-    var level: CleanupLevel? = nil // nil: the level chosen in Settings; styles saved before levels decode to nil
+    var level: CleanupLevel? = nil // nil: the level chosen for everywhere; styles saved before levels decode to nil
+
+    /// "Casual, Roman Urdu": for lists and the pill.
+    static func summary(_ tone: Tone, _ script: Script) -> String {
+        script == .auto ? tone.rawValue : "\(tone.rawValue), \(script == .urdu ? "Urdu" : script.rawValue)"
+    }
 }

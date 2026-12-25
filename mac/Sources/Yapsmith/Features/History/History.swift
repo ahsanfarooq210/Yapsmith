@@ -4,7 +4,7 @@ import Foundation
 /// Rewrites kept on this Mac only, in Application Support.
 @MainActor
 final class History: ObservableObject {
-    static let shared = History()
+    static let shared = Demo.isOn ? History(sample: Demo.entries) : History()
     nonisolated static let defaultURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Yapsmith/history.json")
     @Published private(set) var entries: [HistoryEntry] = []
@@ -19,6 +19,12 @@ final class History: ObservableObject {
         } catch {
             setAside(error)
         }
+    }
+
+    /// Made-up entries, saved to a throwaway file.
+    private convenience init(sample: [HistoryEntry]) {
+        self.init(url: FileManager.default.temporaryDirectory.appendingPathComponent("yapsmith-sample-\(UUID())/history.json"))
+        entries = sample
     }
 
     private var asidePrefix: String { url.deletingPathExtension().lastPathComponent + "-unreadable-" }
@@ -38,6 +44,11 @@ final class History: ObservableObject {
     func add(action: String, app: String, original: String, result: String, kind: String? = nil, seconds: Double? = nil) {
         entries.insert(HistoryEntry(date: .now, action: action, app: app, original: original, result: result, kind: kind, seconds: seconds), at: 0)
         entries = Array(entries.prefix(500))
+        save()
+    }
+
+    func remove(_ id: HistoryEntry.ID) {
+        entries.removeAll { $0.id == id }
         save()
     }
 

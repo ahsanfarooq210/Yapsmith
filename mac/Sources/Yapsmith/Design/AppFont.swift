@@ -63,9 +63,4 @@ extension Font {
     static func app(_ size: CGFloat, _ weight: AppFont.Weight = .regular, for text: String) -> Font {
         AppFont.isArabicScript(text) ? .system(size: size, weight: weight.system) : .app(size, weight)
     }
-
-    /// Keys and shortcuts.
-    static func keys(_ size: CGFloat = 12, _ weight: Font.Weight = .semibold) -> Font {
-        .system(size: size, weight: weight, design: .monospaced)
-    }
 }

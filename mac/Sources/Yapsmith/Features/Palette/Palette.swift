@@ -16,81 +16,177 @@ final class PalettePanel: NSPanel {
         super.resignKey()
         close()
     }
+    // The text field has focus throughout and would keep the arrow keys to itself.
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, event.modifierFlags.isDisjoint(with: [.shift, .command, .option, .control]),
+           let step = [123: (-1, 0), 124: (1, 0), 125: (0, 1), 126: (0, -1)][Int(event.keyCode)], Palette.shared.move(step.0, step.1) { return }
+        super.sendEvent(event)
+    }
 }
 
 @MainActor
 final class Palette: ObservableObject {
     static let shared = Palette()
+    static let width: CGFloat = 560
+    static let examples = ["Reply to Ali that the meeting moved to Friday", "Write a short thank-you note to the team",
+                           "Client ko email likho ke invoice kal tak bhej dunga"]
 
     @Published var source = ""
+    @Published var sourceApp = ""
     @Published var versions: [String] = []
     @Published var selected = 0
     @Published var busy = false
     @Published var error: String?
     @Published var length = Length.same
-    @Published var instruction = ""
+    /// What's typed at the top, or in the refine box under the results.
+    @Published var instruction = "" { didSet { if instruction != oldValue { row = firstRow } } }
     @Published var lastAction: Action?
+    @Published var needsKey = false
+    /// The highlighted action in the columns, and the highlighted row when it's a list.
+    @Published var picked = Action.rewrite[0]
+    @Published var row = 0
     private var panel: PalettePanel?
-    @Published var sourceApp = ""
+    private var task: Task<Void, Never>?
 
     /// Nothing selected: the palette writes new text at the cursor instead of rewriting.
     var isWriting: Bool { source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    /// The examples start with none highlighted, so Return in an empty palette doesn't write one of them.
+    private var firstRow: Int { isWriting && request.isEmpty ? -1 : 0 }
+    private var request: String { instruction.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    // MARK: What it lists
+
+    enum Row: Hashable { case action(Action), say(String) }
+
+    /// The actions that match what's typed, then the typed words as an instruction. Empty while the columns show.
+    var rows: [Row] {
+        if isWriting { return (request.isEmpty ? Self.examples : [request]).map(Row.say) }
+        return request.isEmpty ? [] : Action.matching(request).map(Row.action) + [.say(request)]
+    }
+
+    /// An arrow key. False when the text field should have it.
+    func move(_ dx: Int, _ dy: Int) -> Bool {
+        guard !needsKey, !busy else { return false }
+        if !versions.isEmpty {
+            guard dy != 0 else { return false }
+            selected = min(max(selected + dy, 0), versions.count - 1)
+            return true
+        }
+        if !rows.isEmpty {
+            guard dy != 0 else { return false }
+            row = min(max(row + dy, 0), rows.count - 1)
+            return true
+        }
+        let columns = Action.groups.map(\.actions)
+        guard let column = columns.firstIndex(where: { $0.contains(picked) }), let index = columns[column].firstIndex(of: picked) else { return false }
+        let target = columns[min(max(column + dx, 0), columns.count - 1)]
+        picked = target[min(max(index + dy, 0), target.count - 1)]
+        return true
+    }
+
+    /// Return: replaces with the picked version, or runs what's highlighted.
+    func submit() {
+        guard !busy else { return }
+        if !versions.isEmpty { return request.isEmpty ? replace(with: versions[selected]) : refine() }
+        guard !rows.isEmpty else { return run(picked) }
+        if row >= 0 { run(rows[min(row, rows.count - 1)]) }
+    }
+
+    func run(_ row: Row) {
+        instruction = ""
+        switch row {
+        case .action(let action): run(action)
+        case .say(let words): run(.custom(words, title: isWriting ? "Write" : "Rewrite"))
+        }
+    }
+
+    // MARK: Opening
 
     func open() async {
-        guard KeyGate.allow("Rewriting"), Self.trusted() else { return }
-        sourceApp = Self.frontApp
-        source = await TextBridge.copySelection() ?? ""
+        guard Settings.shared.canRewrite else { return askForKey() }
+        guard Self.trusted() else { return }
+        let app = Self.frontApp
+        start(on: await TextBridge.copySelection() ?? "", from: app)
+    }
+
+    /// fn + ⌃ with text selected: the spoken words become the instruction.
+    func openVoiceCommand(_ spoken: String, on text: String, app: String) {
+        guard Settings.shared.canRewrite else { return askForKey() }
+        start(on: text, from: app)
+        run(Action(id: "voice", title: "Voice command", instruction: spoken))
+    }
+
+    private func start(on text: String, from app: String) {
+        task?.cancel() // or the last text's result could land here
+        source = text
+        sourceApp = app
         versions = []
         error = nil
+        busy = false
         instruction = ""
         lastAction = nil
+        needsKey = false
+        picked = Action.rewrite[0]
+        row = firstRow
+        show()
+    }
+
+    /// Rewrites need the user's own AI key; dictation doesn't. Explains that instead of failing.
+    private func askForKey() {
+        needsKey = true
         show()
     }
 
     /// Hotkey straight to an action: no palette, just the pill.
     func quick(_ action: Action) async {
-        guard KeyGate.allow("Rewriting") else { return }
+        guard Settings.shared.canRewrite else { return askForKey() }
         let app = Self.frontApp
         guard let text = await Self.grabSelection() else { return }
-        HUD.show("\(action.title)…", .progress)
+        HUD.show(action.progress, .progress)
         do {
             let versions = try await Rewriter.run(action, text: text, count: 1)
             await TextBridge.paste(versions[0])
             History.shared.add(action: action.title, app: app, original: text, result: versions[0])
-            HUD.show("Replaced · ⌘Z to undo", .done)
+            HUD.show("Replaced", .done, badge: "⌘Z")
         } catch {
             HUD.show(error.localizedDescription, .error)
         }
     }
+
+    // MARK: Running
 
     func run(_ action: Action) {
         lastAction = action
         busy = true
         error = nil
         let count = Settings.shared.showVersions ? 3 : 1
-        Task {
+        task = Task {
             do {
                 let result = try await Rewriter.run(action, text: source, length: length, count: count)
+                guard !Task.isCancelled else { return }
                 busy = false
                 if count == 1 { replace(with: result[0]) } else { versions = result; selected = 0 }
             } catch {
+                guard !Task.isCancelled else { return }
                 busy = false
                 self.error = error.localizedDescription
+                guard versions.isEmpty else { return }
+                // Back where it was asked, so Return tries the same thing again.
+                if Action.groups.contains(where: { $0.actions.contains(action) }) { picked = action } else {
+                    instruction = action.instruction
+                    row = rows.count - 1
+                }
             }
         }
     }
 
     func retry() { if let lastAction { run(lastAction) } }
 
-    func refine() {
-        let extra = instruction.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !extra.isEmpty else { return }
+    private func refine() {
+        guard let lastAction else { return }
+        let extra = request
         instruction = ""
-        if let lastAction, !versions.isEmpty {
-            run(.custom("\(lastAction.instruction) Also: \(extra)"))
-        } else {
-            run(.custom(extra))
-        }
+        run(.custom("\(lastAction.instruction) Also: \(extra)", title: lastAction.title))
     }
 
     func replace(with text: String) {
@@ -99,7 +195,7 @@ final class Palette: ObservableObject {
         Task {
             try? await Task.sleep(for: .milliseconds(80)) // let focus return to the app before pasting
             await TextBridge.paste(text)
-            HUD.show(isWriting ? "Inserted · ⌘Z to undo" : "Replaced · ⌘Z to undo", .done)
+            HUD.show(isWriting ? "Inserted" : "Replaced", .done, badge: "⌘Z")
         }
     }
 
@@ -107,28 +203,24 @@ final class Palette: ObservableObject {
         record(text)
         TextBridge.copy(text)
         close()
-        HUD.show("Copied", .done)
+        HUD.copied()
     }
 
     private func record(_ result: String) {
         History.shared.add(action: lastAction?.title ?? "Rewrite", app: sourceApp, original: source, result: result)
     }
 
-    private static var frontApp: String { Library.appName(NSWorkspace.shared.frontmostApplication?.localizedName) }
-
-    /// fn + ⌃ with text selected: the spoken words become the instruction.
-    func openVoiceCommand(_ spoken: String, on text: String, app: String) {
-        source = text
-        sourceApp = app
+    func back() {
         versions = []
         error = nil
         instruction = ""
-        show()
-        run(Action(id: "voice", title: "Voice command", symbol: "mic", instruction: spoken))
     }
 
-    func back() { versions = []; error = nil }
     func close() { panel?.close() }
+
+    // MARK: Selection and panel
+
+    private static var frontApp: String { Library.appName(NSWorkspace.shared.frontmostApplication?.localizedName) }
 
     private static func trusted() -> Bool {
         guard TextBridge.isTrusted(prompt: true) else {
@@ -150,16 +242,27 @@ final class Palette: ObservableObject {
     private func show() {
         let panel = panel ?? makePanel()
         self.panel = panel
-        let mouse = NSEvent.mouseLocation
-        let size = NSSize(width: 600, height: 620)
-        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
-        var origin = NSPoint(x: mouse.x - size.width / 2, y: mouse.y - size.height - 20)
-        if let frame = screen?.visibleFrame {
-            origin.x = min(max(origin.x, frame.minX + 12), frame.maxX - size.width - 12)
-            origin.y = min(max(origin.y, frame.minY + 12), frame.maxY - size.height - 12)
-        }
-        panel.setFrame(NSRect(origin: origin, size: size), display: true)
+        let mouse = NSEvent.mouseLocation, height = max(panel.frame.height, 60)
+        place(NSRect(x: mouse.x - Self.width / 2, y: mouse.y - height - 20, width: Self.width, height: height), near: mouse)
         panel.makeKeyAndOrderFront(nil)
+    }
+
+    /// The panel is as tall as what it shows. It grows downwards, unless that runs off the screen.
+    func fit(_ height: CGFloat) {
+        guard let panel, height > 0, abs(panel.frame.height - height) > 0.5 else { return }
+        place(NSRect(x: panel.frame.minX, y: panel.frame.maxY - height, width: Self.width, height: height), near: NSPoint(x: panel.frame.midX, y: panel.frame.midY))
+        panel.invalidateShadow()
+    }
+
+    /// Keeps the panel on the display `point` is on. Not `panel.screen`: that's nil while the panel first opens.
+    private func place(_ frame: NSRect, near point: NSPoint) {
+        var frame = frame
+        let screen = NSScreen.screens.first { $0.frame.contains(point) } ?? NSScreen.main
+        if let area = screen?.visibleFrame.insetBy(dx: 12, dy: 12) {
+            frame.origin.x = min(max(frame.minX, area.minX), area.maxX - frame.width)
+            frame.origin.y = min(max(frame.minY, area.minY), area.maxY - frame.height)
+        }
+        panel?.setFrame(frame, display: true)
     }
 
     private func makePanel() -> PalettePanel {
@@ -171,7 +274,9 @@ final class Palette: ObservableObject {
         panel.isReleasedWhenClosed = false
         panel.isMovableByWindowBackground = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.contentView = NSHostingView(rootView: PaletteView(palette: self, settings: .shared))
+        let host = NSHostingView(rootView: PaletteView(palette: self, settings: .shared))
+        host.sizingOptions = [] // `fit` sizes the panel
+        panel.contentView = host
         return panel
     }
 }

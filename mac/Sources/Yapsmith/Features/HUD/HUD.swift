@@ -4,7 +4,10 @@ import SwiftUI
 /// Small pill docked to an edge of the screen: listening, progress, results and errors.
 @MainActor
 enum HUD {
-    enum Style { case progress, done, error }
+    enum Style {
+        case progress, done, error
+        case info(String) // with this symbol
+    }
     /// Like Wispr Flow's flow bar: the pill only sits bottom centre or middle of the left or right edge.
     enum Edge: String, CaseIterable { case bottom, left, right }
 
@@ -22,31 +25,35 @@ enum HUD {
 
     /// The edge the user dragged the pill to.
     private static var edge: Edge {
-        get { UserDefaults.standard.string(forKey: "pillEdge").flatMap(Edge.init) ?? .bottom }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: "pillEdge") }
+        get { UserDefaults.app.string(forKey: "pillEdge").flatMap(Edge.init) ?? .bottom }
+        set { UserDefaults.app.set(newValue.rawValue, forKey: "pillEdge") }
     }
 
-    /// `onClick`: a click runs it instead of dragging, and the pill stays long enough to reach (an undo).
-    static func show(_ text: String, _ style: Style, onClick: (() -> Void)? = nil) {
-        if style == .error { Log.add("Error shown: \(text)") }
-        let seconds: Double? = switch style {
-        case .progress: nil // stays until something replaces it
-        case .done: 1.5
-        case .error: 2.5
+    /// `badge`: what undoes it, a key or "Undo". `onClick`: a click runs it instead of dragging, and the pill stays long
+    /// enough to reach.
+    static func show(_ text: String, _ style: Style, badge: String? = nil, onClick: (() -> Void)? = nil) {
+        var seconds: Double? = 1.5
+        switch style {
+        case .progress: seconds = nil // stays until something replaces it
+        case .error: seconds = 2.5; Log.add("Error shown: \(text)")
+        case .done, .info: break
         }
-        present(.message(text, style), hideAfter: onClick == nil ? seconds : 4, onClick: onClick)
+        present(.message(text, style, badge: badge), hideAfter: onClick == nil ? seconds : 4, onClick: onClick)
     }
 
-    /// While dictating: the waveform, plus the timer, the hands-free hint or the command prompt.
-    static func listen(_ mode: Dictation.Mode, since start: Date) {
-        present(.listening(mode, since: start), hideAfter: nil)
+    static func copied() { show("Copied", .info("square.on.square")) }
+
+    /// While dictating: the waveform, plus the timer, the hands-free hint or the command prompt, then where the words
+    /// go and `how` they'll be written.
+    static func listen(_ mode: Dictation.Mode, since start: Date, app: String, how: String) {
+        present(.listening(mode, since: start, app: app, how: how), hideAfter: nil)
     }
 
     /// Dictation with no text box to type into: the text in a card, one click to copy (Wispr's "dynamic island").
     static func offer(_ text: String) {
         place(DragView(NSHostingView(rootView: CopyCard(text: text))) {
             TextBridge.copy(text)
-            show("Copied", .done)
+            copied()
         }, hideAfter: 20)
     }
 
@@ -114,11 +121,14 @@ enum HUD {
     private static func drag() {
         let start = NSEvent.mouseLocation, origin = panel.frame.origin
         var overlay: NSHostingView<DropZones>? // on the mouse's screen, from the first real move
+        let wasResting = resting
         panel.trackEvents(matching: [.leftMouseDragged, .leftMouseUp], timeout: .infinity, mode: .eventTracking) { event, stop in
             guard event?.type == .leftMouseDragged else { stop.pointee = true; return }
             let mouse = NSEvent.mouseLocation
             guard overlay != nil || hypot(mouse.x - start.x, mouse.y - start.y) > 5, let screen = mouseScreen else { return }
-            panel.setFrameOrigin(NSPoint(x: origin.x + mouse.x - start.x, y: origin.y + mouse.y - start.y))
+            if overlay == nil, wasResting { present(.message("Drop at an edge", .info("pin")), hideAfter: nil) } // the dash is too small to follow
+            let grabbed = wasResting ? NSPoint(x: start.x - panel.frame.width / 2, y: start.y - panel.frame.height / 2) : origin
+            panel.setFrameOrigin(NSPoint(x: grabbed.x + mouse.x - start.x, y: grabbed.y + mouse.y - start.y))
             if overlay?.rootView.screen != screen.frame { // first move, or onto another screen
                 overlay?.window?.orderOut(nil)
                 overlay = showZones(on: screen)
@@ -135,7 +145,7 @@ enum HUD {
         }
         // Blocks until it lands, so a still-running animation can't undo the redraw below.
         panel.setFrame(edge.frame(panel.frame.size, in: zones.rootView.area), display: true, animate: true)
-        if resting { hide() } // the dash turns upright or flat for its new edge
+        if wasResting || resting { hide() } // back to the dash, upright or flat for its new edge
     }
 
     /// Dims `screen` under the dragged pill and shows the three drop zones on it. AppKit keeps the window alive

@@ -1,9 +1,8 @@
 import Foundation
 
 /// AI services with a free key and an OpenAI-style API. The user brings their own key; Yapsmith has no server.
-enum Provider: String, CaseIterable, Identifiable {
+enum Provider: String, CaseIterable {
     case groq, gemini, openRouter, custom
-    var id: Self { self }
 
     var name: String {
         switch self {
@@ -14,23 +13,25 @@ enum Provider: String, CaseIterable, Identifiable {
         }
     }
 
+    /// The short name, for tight spots.
+    var label: String {
+        switch self {
+        case .gemini: "Gemini"
+        case .custom: "Other"
+        case .groq, .openRouter: name
+        }
+    }
+
     var hint: String {
         switch self {
         case .gemini: "Best with Urdu. Free key with a Google account."
         case .groq: "Fastest replies. Free key, no card."
         case .openRouter: "Many free models, including DeepSeek and Gemma."
-        case .custom: "Any service with an OpenAI-style API: paste its base URL."
+        case .custom: "Any service with an OpenAI-style API."
         }
     }
-    /// The services Get started offers, with "Name · why" labels.
-    static let free: [Provider] = [.gemini, .groq, .openRouter]
-    var tagline: String? {
-        switch self {
-        case .gemini: "best with Urdu"
-        case .groq: "fastest"
-        case .openRouter, .custom: nil
-        }
-    }
+    /// The ones the setup guide offers.
+    static let free: [Provider] = [.groq, .gemini, .openRouter]
 
     /// Where the user gets a free key.
     var keyPage: URL? {

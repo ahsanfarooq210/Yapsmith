@@ -1,12 +1,12 @@
 import SwiftUI
 
 extension HUD {
-    /// A small dark green speech bubble, the same in light and dark: a live waveform while listening, a word or two otherwise.
+    /// A small dark pill, in light and dark alike: a live waveform while listening, a few words otherwise.
     struct Pill: View {
         enum Content {
             case rest // the idle dash
-            case listening(Dictation.Mode, since: Date)
-            case message(String, Style)
+            case listening(Dictation.Mode, since: Date, app: String, how: String)
+            case message(String, Style, badge: String? = nil)
         }
 
         let content: Content
@@ -16,51 +16,68 @@ extension HUD {
 
         var body: some View {
             if case .rest = content {
-                // Resting dash: always there, drag it to move the pill. Wispr's 40×8 bar, upright on a side edge.
-                let size = edge.along(CGSize(width: 40, height: 8))
-                Capsule().fill(HUDColor.background.opacity(0.75)).overlay(Capsule().strokeBorder(HUDColor.secondary.opacity(0.75)))
+                // Always there, drag it to move the pill. Upright on a side edge.
+                let size = edge.along(CGSize(width: 40, height: 7))
+                Capsule().fill(HUDColor.background).overlay(Capsule().strokeBorder(.white.opacity(0.5), lineWidth: 0.5))
                     .frame(width: size.width, height: size.height)
             } else {
-                speechBubble
+                HStack(spacing: 10) { inside }
+                    .padding(.horizontal, 16).frame(height: 40)
+                    .background(RoundedRectangle(cornerRadius: 20, style: .circular).fill(HUDColor.background).strokeBorder(HUDColor.ring))
+                    .fixedSize()
             }
         }
 
-        private var speechBubble: some View {
-            HStack(spacing: 9) {
-                switch content {
-                case .rest: EmptyView()
-                case .listening(let mode, let start):
-                    if mode == .command {
-                        Image(systemName: "sparkles").font(.system(size: 12, weight: .semibold)).foregroundStyle(HUDColor.accent)
+        @ViewBuilder private var inside: some View {
+            switch content {
+            case .rest: EmptyView()
+            case .listening(let mode, let start, let app, let how):
+                if mode == .command { symbol("sparkle", HUDColor.accent) }
+                waveform
+                switch mode {
+                case .dictate:
+                    // Fixed width: the panel is sized once, so the text must not grow as the seconds tick.
+                    TimelineView(.periodic(from: start, by: 1)) { context in
+                        Text(Duration.seconds(context.date.timeIntervalSince(start)).formatted(.time(pattern: .minuteSecond)))
+                            .font(.app(12.5, .medium)).monospacedDigit().foregroundStyle(HUDColor.secondary)
+                            .frame(width: 32, alignment: .leading)
                     }
-                    waveform
-                    switch mode {
-                    case .dictate:
-                        // Fixed width: the panel is sized once, so the text must not grow as the seconds tick.
-                        TimelineView(.periodic(from: start, by: 1)) { context in
-                            Text(Duration.seconds(context.date.timeIntervalSince(start)).formatted(.time(pattern: .minuteSecond)))
-                                .font(.keys()).foregroundStyle(HUDColor.secondary)
-                                .frame(width: 38, alignment: .leading)
-                        }
-                    case .handsFree: label("tap \(Settings.shared.dictationKey.label) to finish", HUDColor.secondary)
-                    case .command: label("Say what to change", HUDColor.text)
-                    }
-                case .message(let text, let style):
-                    switch style {
-                    case .progress: dots
-                    case .done: Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(HUDColor.done)
-                    case .error: Image(systemName: "exclamationmark.circle").font(.system(size: 13, weight: .semibold)).foregroundStyle(HUDColor.problem)
-                    }
-                    if !text.isEmpty { label(text, HUDColor.text) }
+                    destination(app, how)
+                case .handsFree:
+                    label("Tap \(Settings.shared.dictationKey.label) to finish")
+                    destination(app, how)
+                case .command: label("Say what to change")
+                }
+            case .message(let text, let style, let badge):
+                switch style {
+                case .progress: dots
+                case .done: symbol("checkmark", HUDColor.accent)
+                case .info(let name): symbol(name, HUDColor.accent)
+                case .error: symbol("exclamationmark.circle", HUDColor.problem)
+                }
+                label(text)
+                if let badge {
+                    Text(badge).font(.app(12, .medium)).foregroundStyle(HUDColor.text)
+                        .padding(.horizontal, 7).frame(height: 21)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(HUDColor.button))
                 }
             }
-            .padding(.horizontal, 16).frame(height: 38)
-            .background(UnevenRoundedRectangle.bubble(radius: 19, corner: 5).fill(HUDColor.background))
-            .fixedSize()
         }
 
-        private func label(_ text: String, _ color: Color) -> some View {
-            Text(text).font(.app(13, .semibold, for: text)).foregroundStyle(color)
+        private func label(_ text: String, _ color: Color = HUDColor.text) -> some View {
+            Text(text).font(.app(13, .medium, for: text)).foregroundStyle(color)
+        }
+
+        private func symbol(_ name: String, _ color: Color) -> some View {
+            Image(systemName: name).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(color).accessibilityHidden(true)
+        }
+
+        private func destination(_ app: String, _ how: String) -> some View {
+            HStack(spacing: 7) {
+                Rectangle().fill(HUDColor.ring).frame(width: 1, height: 16).padding(.trailing, 3)
+                AppIcon(name: app, size: 18)
+                label(how, HUDColor.secondary)
+            }
         }
 
         /// Three dots taking turns while Yapsmith works.
@@ -69,7 +86,7 @@ extension HUD {
                 let time = timeline.date.timeIntervalSinceReferenceDate
                 HStack(spacing: 4) {
                     ForEach(0..<3, id: \.self) { dot in
-                        Circle().fill(HUDColor.secondary).frame(width: 4, height: 4)
+                        Circle().fill(HUDColor.secondary).frame(width: 5, height: 5)
                             .opacity(reduceMotion ? 1 : 0.65 + 0.35 * sin(time * 5 - Double(dot) * 0.9))
                     }
                 }
@@ -87,10 +104,10 @@ extension HUD {
                         let shape = [0.45, 0.65, 0.85, 1, 0.9, 1, 0.85, 0.65, 0.45][bar]
                         let wobble = reduceMotion ? 1 : 0.65 + 0.35 * sin(time * 9 + Double(bar) * 1.3)
                         Capsule().fill(HUDColor.accent)
-                            .frame(width: 2.5, height: 3 + 15 * loudness * shape * wobble)
+                            .frame(width: 2.5, height: 3 + 17 * loudness * shape * wobble)
                     }
                 }
-                .frame(height: 18)
+                .frame(height: 20)
                 .animation(.easeOut(duration: 0.08), value: meter.level)
             }
         }

@@ -5,7 +5,7 @@ import Combine
 @MainActor
 final class Library: ObservableObject {
     static let shared = Library()
-    private let defaults = UserDefaults.standard
+    private let defaults = UserDefaults.app
 
     @Published var words: [String] { didSet { save(words, "words") } }
     @Published var snippets: [Snippet] { didSet { save(snippets, "snippets") } }
@@ -39,6 +39,13 @@ final class Library: ObservableObject {
         return styles.first { Self.appName($0.app).caseInsensitiveCompare(app) == .orderedSame }
     }
 
+    /// How a dictation in `app` will come out: its style, unless "Write in" overrides the language or nothing can restyle it.
+    func outcome(in app: String) -> (tone: Tone, script: Script) {
+        let settings = Settings.shared, style = style(for: app)
+        guard settings.cleanUpVoice, settings.hasKey, !settings.offlineMode else { return (.asSpoken, .auto) }
+        return (style?.tone ?? .asSpoken, settings.writeIn ?? style?.script ?? .auto)
+    }
+
     /// macOS puts invisible direction marks in some app names (WhatsApp is "\u{200E}WhatsApp"), which break matching.
     nonisolated static func appName(_ name: String?) -> String {
         (name ?? "Unknown app").trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{200E}\u{200F}\u{202A}\u{202C}")))
@@ -69,6 +76,6 @@ final class Library: ObservableObject {
     }
 
     private static func load<T: Decodable>(_ key: String) -> T? {
-        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
+        UserDefaults.app.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
     }
 }

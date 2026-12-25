@@ -1,42 +1,60 @@
 import AppKit
 import SwiftUI
 
-/// The Settings tabs, in the order they appear.
+/// The Settings pages, in the order they appear.
 enum SettingsPage: String, CaseIterable {
-    case general = "General", ai = "AI", voice = "Voice", style = "Style", shortcuts = "Shortcuts", advanced = "Advanced"
+    case general = "General", ai = "AI", listening = "Listening", shortcuts = "Shortcuts", about = "About"
+
+    var symbol: String {
+        switch self {
+        case .general: "gearshape"
+        case .ai: "sparkle"
+        case .listening: "mic"
+        case .shortcuts: "keyboard"
+        case .about: "info.circle"
+        }
+    }
 }
 
+/// The Settings window: one short page per topic, a name on the left of each row and its control on the right.
 struct SettingsView: View {
     @ObservedObject var settings: Settings
     @ObservedObject var setup: Setup
-    @ObservedObject var nav = Navigation.shared
-    @State private var testResult: String?
+    @ObservedObject var nav: Navigation
+    @State private var test: KeyTest?
     @State private var models: [String] = []
+    @State private var typingModel = false
     @State private var microphones = Microphones.all()
     @State private var loginOn = LoginItem.isOn
     @State private var loginError: String?
 
+    private enum KeyTest: Equatable { case running, works(String), failed(String) }
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
-                PageTitle("Settings")
-                HStack(spacing: 6) {
-                    ForEach(SettingsPage.allCases, id: \.self) { page in
-                        Chip(title: page.rawValue, selected: nav.settingsPage == page, tab: true) { nav.settingsPage = page }
+        VStack(spacing: 0) {
+            tabs
+            ScrollView {
+                VStack(alignment: .leading, spacing: nav.settingsPage == .shortcuts ? 12 : 18) {
+                    switch nav.settingsPage {
+                    case .general: general
+                    case .ai: ai
+                    case .listening: listening
+                    case .shortcuts: shortcuts
+                    case .about: about
                     }
                 }
-                switch nav.settingsPage {
-                case .general: general
-                case .ai: ai
-                case .voice: voice
-                case .style: style
-                case .shortcuts: shortcuts
-                case .advanced: advanced
-                }
+                .padding(.horizontal, 32).padding(.vertical, nav.settingsPage == .shortcuts ? 18 : 24)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .columnPage()
+            .id(nav.settingsPage)
         }
-        .onChange(of: settings.provider) { models = []; testResult = nil }
+        .font(.app(13.5)).foregroundStyle(UI.ink).tint(UI.accent)
+        .background(UI.surface)
+        .task { await setup.watch() }
+        // Back from System Settings, where it can be switched too.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in loginOn = LoginItem.isOn }
+        .onChange(of: settings.provider) { models = []; test = nil; typingModel = false }
+        .onChange(of: settings.apiKey) { test = nil }
         .task(id: "\(settings.provider.rawValue) \(settings.hasKey) \(settings.offlineMode)") {
             guard settings.hasKey, !settings.offlineMode else { return } // offline, only "Test key" contacts the provider
             models = (try? await Rewriter.models(settings.provider, key: settings.apiKey)) ?? []
@@ -44,228 +62,97 @@ struct SettingsView: View {
         .onChange(of: settings.devMode) { if settings.devMode { Log.add("Developer mode on · Yapsmith \(Updates.version)") } }
     }
 
-    // One short page per topic, each a single group of rows with one line of help: nothing to scroll past.
+    private var tabs: some View {
+        HStack(spacing: 4) {
+            ForEach(SettingsPage.allCases, id: \.self) { page in
+                let selected = nav.settingsPage == page
+                Button { nav.settingsPage = page } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: page.symbol).font(.system(size: 15)).frame(height: 18)
+                        Text(page.rawValue).font(.app(12, selected ? .semibold : .medium))
+                    }
+                    .foregroundStyle(selected ? UI.ink : UI.secondary)
+                    .frame(width: 80, height: 48)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(selected ? UI.select : .clear))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(.top, 2).padding(.bottom, 8)
+        .frame(maxWidth: .infinity)
+        .background(UI.canvas)
+        .overlay(alignment: .bottom) { Line() }
+    }
 
-    private var general: some View {
-        VStack(alignment: .leading, spacing: 14) {
+    // MARK: General
+
+    @ViewBuilder private var general: some View {
+        if setup.missing != nil { permissions }
+        row("Appearance") {
+            HStack(spacing: 18) { ForEach(Appearance.allCases, id: \.self) { appearanceTile($0) } }.padding(.top, 4)
+        }
+        row("Your name", "Typed where a phrase has {name}.") {
+            TextField("Your name", text: $settings.userName, prompt: .placeholder(NSFullUserName()))
+                .font(.app(13.5, for: settings.userName)).fieldBox().frame(width: 220)
+        }
+        row("Open at login", loginError) {
+            Toggle("Open at login", isOn: Binding(get: { loginOn }, set: { on in
+                do { try LoginItem.set(on); loginError = nil } catch { loginError = error.localizedDescription }
+                loginOn = LoginItem.isOn
+            }))
+            .toggleStyle(.app).labelsHidden()
+        }
+        row("Show the resting bar", "The small bar at the edge of the screen. Drag it to move the pill.") {
+            Toggle("Show the resting bar", isOn: $settings.showRestingBar).toggleStyle(.app).labelsHidden()
+                .onChange(of: settings.showRestingBar) { HUD.hide() } // show or remove it right away
+        }
+        row("Weekly recap", "A notification on Mondays with last week’s words and time saved.") {
+            Toggle("Weekly recap", isOn: $settings.weeklyRecap).toggleStyle(.app).labelsHidden()
+        }
+        if setup.missing == nil { permissions }
+    }
+
+    private var permissions: some View {
+        row("Allowed on this Mac", setup.missing == nil ? nil : "Click one to open the right page in System Settings.") {
             HStack(spacing: 8) {
-                status(setup.isDone(.accessibility), "Accessibility on", "Accessibility off",
-                       "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
-                status(setup.isDone(.microphone), "Microphone on", "Microphone off",
-                       "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")
-                if !setup.isDone(.fnKey) {
-                    status(false, "", "fn opens emoji", "x-apple.systempreferences:com.apple.Keyboard-Settings.extension")
-                }
-            }
-            RowGroup {
-                FormRow(title: "Appearance", detail: "The palette follows it too; the pill stays dark green") {
-                    HStack(spacing: 14) { ForEach(Appearance.allCases, id: \.self) { appearanceTile($0) } }
-                }
-                FormRow(title: "Open Yapsmith at login", detail: loginError) {
-                    Toggle("Open Yapsmith at login", isOn: Binding(get: { loginOn }, set: { on in
-                        do { try LoginItem.set(on); loginError = nil } catch { loginError = error.localizedDescription }
-                        loginOn = LoginItem.isOn
-                    }))
-                    .toggleStyle(.meadow).labelsHidden()
-                }
-                FormRow(title: "Your name", detail: "Snippets type it where they say {name}") {
-                    TextField("Your name", text: $settings.userName, prompt: .placeholder(NSFullUserName()))
-                        .font(.app(13.5, for: settings.userName)).labelsHidden().fieldBox().frame(width: 200)
-                }
-                FormRow(title: "Weekly recap", detail: "A Monday notification with last week's time saved and words") {
-                    Toggle("Weekly recap", isOn: $settings.weeklyRecap).toggleStyle(.meadow).labelsHidden()
-                }
-                FormRow(title: "Show the resting bar", detail: "Drag it to choose where the pill appears") {
-                    Toggle("Show the resting bar", isOn: $settings.showRestingBar).toggleStyle(.meadow).labelsHidden()
-                        .onChange(of: settings.showRestingBar) { HUD.hide() } // show or remove it right away
-                }
-            }
-        }
-    }
-
-    private var ai: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            RowGroup {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Service").font(.app(14, .semibold))
-                    FlowLayout(spacing: 6) {
-                        ForEach(Provider.allCases) { provider in
-                            Chip(title: provider.name, selected: settings.provider == provider) { settings.provider = provider }
+                ForEach([SetupStep.microphone, .accessibility, .fnKey]) { step in
+                    if setup.isDone(step) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "checkmark").font(.system(size: 11, weight: .bold))
+                            Text(step == .fnKey && settings.dictationKey == .fn ? "fn key is free" : step.name)
                         }
-                    }
-                    Text(settings.provider.hint).font(.app(13)).foregroundStyle(UI.secondary)
-                    if settings.provider == .custom {
-                        TextField("Base URL", text: $settings.customURL, prompt: .placeholder("https://api.example.com/v1/"))
-                            .font(.app(13.5)).fieldBox()
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18).padding(.vertical, 16)
-
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("API key").font(.app(14, .semibold))
-                    HStack(spacing: 8) {
-                        SecureField("API key", text: $settings.apiKey, prompt: .placeholder("Paste your key"))
-                            .font(.app(13.5)).labelsHidden().onSubmit(test).fieldBox()
-                        Button("Test key", action: test).buttonStyle(.outlined).disabled(!settings.hasKey)
-                    }
-                    HStack {
-                        if let testResult {
-                            Text(testResult).font(.app(13, .medium)).foregroundStyle(testResult.hasPrefix("✓") ? UI.accentText : UI.secondary)
-                        }
-                        Spacer()
-                        if let page = settings.provider.keyPage { Link("Get a free key", destination: page).font(.app(13, .bold)).underline().foregroundStyle(UI.accentText) }
-                    }
-                }
-                .padding(.horizontal, 18).padding(.vertical, 16)
-
-                FormRow(title: "Model") {
-                    if models.isEmpty {
-                        TextField("Model", text: $settings.model, prompt: .placeholder(settings.provider.fallbackModel))
-                            .font(.app(13.5)).labelsHidden().fieldBox().frame(width: 260)
+                        .font(.app(13.5, .medium)).foregroundStyle(UI.accentText).padding(.trailing, 6)
                     } else {
-                        // Keeps a model the user typed earlier selectable even if it isn't in the live list.
-                        ChoiceMenu(title: "Model", current: settings.activeModel,
-                                   selection: Binding(get: { settings.activeModel }, set: { settings.model = $0 })) {
-                            ForEach(models.contains(settings.activeModel) ? models : [settings.activeModel] + models, id: \.self) { Text($0).tag($0) }
+                        Button { step.openSystemSettings() } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "exclamationmark.circle").font(.system(size: 12, weight: .semibold))
+                                Text(step == .fnKey ? "fn opens emoji" : "\(step.name) is off")
+                            }
+                            .font(.app(13, .semibold)).foregroundStyle(UI.warnText)
+                            .padding(.horizontal, 12).frame(height: 28)
+                            .background(RoundedRectangle(cornerRadius: 7).fill(UI.warnBackground)).contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                     }
                 }
-                FormRow(title: "Offline mode", detail: "Nothing leaves this Mac. Apple's on-device model does the work: slower, and best in English") {
-                    Toggle("Offline mode", isOn: $settings.offlineMode).toggleStyle(.meadow).labelsHidden()
-                }
-            }
-            Text(settings.hasKey ? "Your key stays in this Mac's Keychain and goes only to \(settings.provider.name)."
-                                 : "Dictation works without a key. A free key adds cleanup and rewriting.")
-                .font(.app(13)).foregroundStyle(UI.secondary)
-        }
-    }
-
-    private var voice: some View {
-        RowGroup {
-            FormRow(title: "I speak", detail: "Urdu + English understands both, even in one sentence") {
-                LanguageMenu(selection: $settings.voiceLocale)
-            }
-            FormRow(title: "Write in", detail: "One switch for every app; ⌥7 or the menu bar changes it") {
-                ChoiceMenu(title: "Write in", current: Settings.writeInTitle(settings.writeIn), selection: $settings.writeIn) {
-                    ForEach(Settings.writeInChoices, id: \.self) { Text(Settings.writeInTitle($0)).tag($0) }
-                }
-            }
-            FormRow(title: "Microphone", detail: settings.micID == 0 ? "Uses the Mac's mic when AirPods are connected, so they keep full sound quality" : nil) {
-                ChoiceMenu(title: "Microphone", current: microphones.first { $0.id == settings.micID }?.name ?? "Automatic",
-                           selection: $settings.micID) {
-                    Text("Automatic").tag(0)
-                    ForEach(microphones, id: \.id) { Text($0.name).tag($0.id) }
-                }
-            }
-            FormRow(title: "Whisper mode", detail: "Boosts a quiet voice, for open offices") {
-                Toggle("Whisper mode", isOn: $settings.boostQuietVoice).toggleStyle(.meadow).labelsHidden()
-            }
-            FormRow(title: "Clean up with AI", detail: "Fillers, take-backs like “scratch that”, lists, punctuation") {
-                Toggle("Clean up with AI", isOn: $settings.cleanUpVoice).toggleStyle(.meadow).labelsHidden()
-            }
-            if settings.cleanUpVoice {
-                FormRow(title: "How much to change", detail: settings.cleanupLevel.detail) {
-                    LevelSlider(level: $settings.cleanupLevel)
-                }
             }
         }
-    }
-
-    private var style: some View {
-        RowGroup {
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Your style").font(.app(14, .semibold))
-                Text("Notes Yapsmith follows in every rewrite and cleanup").font(.app(13)).foregroundStyle(UI.secondary)
-                TextField("Tone notes", text: $settings.toneNotes,
-                          prompt: .placeholder("Warm but to the point. Short sentences. Keep my emojis."), axis: .vertical)
-                    .font(.app(14, for: settings.toneNotes)).lineLimit(3...6).labelsHidden().fieldBox()
-                    .padding(.top, 8)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18).padding(.vertical, 16)
-            FormRow(title: "Show 3 versions in the palette", detail: "Off: the first result replaces your text right away") {
-                Toggle("Show 3 versions in the palette", isOn: $settings.showVersions).toggleStyle(.meadow).labelsHidden()
-            }
-            FormRow(title: "Per-app tone, language and changes", detail: "Casual in WhatsApp, formal in Mail") {
-                Button("Open App styles") { nav.tab = .styles }.buttonStyle(.outlined)
-            }
-        }
-    }
-
-    private var shortcuts: some View {
-        RowGroup {
-            FormRow(title: "Dictation key", detail: settings.tapToTalk ? "Tap to start, tap again to stop" : "Hold to talk, double-tap for hands-free", compact: true) {
-                HStack(spacing: 8) {
-                    ChoiceMenu(title: "Dictation key", current: settings.dictationKey.rawValue, selection: $settings.dictationKey) {
-                        ForEach(DictationKey.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
-                    Segments(title: "How", options: [(false, "Hold"), (true, "Tap")], selection: $settings.tapToTalk)
-                }
-            }
-            ForEach(Hotkeys.actions, id: \.id) { action in
-                FormRow(title: action.title, compact: true) { HotkeyRecorder(id: action.id) }
-            }
-            FlowLayout(spacing: 16) {
-                Text("Also:").foregroundStyle(UI.secondary)
-                fixed("\(settings.dictationKey.label) ⌃", "voice command")
-                fixed("Esc", "cancel dictation")
-                fixed("⌘Z", "undo")
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 18).padding(.vertical, 13)
-        }
-    }
-
-    private var advanced: some View {
-        RowGroup {
-            FormRow(title: "Yapsmith \(Updates.version)", detail: "Updates also arrive on their own, with a notification") {
-                Button("Check for Updates") { Task { await Updates.installLatest() } }.buttonStyle(.outlined)
-            }
-            FormRow(title: "Keep a log", detail: "What Yapsmith heard, sent and got back. Includes your text, never your key") {
-                Toggle("Keep a log", isOn: $settings.devMode).toggleStyle(.meadow).labelsHidden()
-            }
-            if settings.devMode {
-                HStack {
-                    Button("Copy log") { TextBridge.copy(Log.shareable()) }
-                    Button("Open log") { NSWorkspace.shared.open(Log.url) } // Console shows it live
-                    Button("Clear") { Log.clear() }
-                }
-                .buttonStyle(.outlined)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 18).padding(.vertical, 13)
-            }
-        }
-    }
-
-    /// Green when a permission is on; amber and clickable (opens System Settings) when it isn't.
-    private func status(_ ok: Bool, _ on: String, _ off: String, _ settingsURL: String) -> some View {
-        Button { if !ok, let url = URL(string: settingsURL) { NSWorkspace.shared.open(url) } } label: {
-            Tag(text: ok ? on : off, systemImage: ok ? "checkmark" : "exclamationmark.circle",
-                color: ok ? UI.accentStrong : UI.warnText, fill: ok ? UI.tint : UI.warnBackground, height: 28)
-        }
-        .buttonStyle(.plain)
-        .help(ok ? "" : "Open System Settings")
     }
 
     private func appearanceTile(_ look: Appearance) -> some View {
         let selected = settings.appearance == look
-        // Each half is the window's own colors, in that half's color scheme.
-        let (left, right): (ColorScheme, ColorScheme) = switch look {
-        case .system: (.light, .dark)
-        case .light: (.light, .light)
-        case .dark: (.dark, .dark)
-        }
         return Button { settings.appearance = look } label: {
-            VStack(spacing: 8) {
+            VStack(spacing: 7) {
                 HStack(spacing: 0) {
-                    miniature(inner: .trailing).environment(\.colorScheme, left)
-                    miniature(inner: .leading).environment(\.colorScheme, right)
+                    miniature(side: true).environment(\.colorScheme, look == .dark ? .dark : .light)
+                    if look == .system { miniature(side: false).environment(\.colorScheme, .dark) }
                 }
-                .frame(width: 92, height: 58)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(UI.border))
-                .padding(4)
-                .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(selected ? UI.accent : .clear, lineWidth: 2))
-                Text(look.rawValue).font(.app(13, selected ? .bold : .medium)).foregroundStyle(UI.ink)
+                .frame(width: 80, height: 50)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 9).stroke(selected ? UI.accent : UI.field, lineWidth: selected ? 2 : 1))
+                Text(look.rawValue).font(.app(12.5, selected ? .semibold : .regular))
             }
             .contentShape(Rectangle())
         }
@@ -274,33 +161,191 @@ struct SettingsView: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    /// Half of a tiny window: the page on its sidebar color, with a hill along the bottom.
-    private func miniature(inner: HorizontalEdge) -> some View {
-        UI.canvas
-            .overlay {
-                UnevenRoundedRectangle(topLeadingRadius: inner == .trailing ? 7 : 0, topTrailingRadius: inner == .leading ? 7 : 0)
-                    .fill(UI.surface).padding(.top, 10).padding(inner == .trailing ? .leading : .trailing, 10)
+    /// A tiny window, or half of one: three lines on the page, beside the side column.
+    private func miniature(side: Bool) -> some View {
+        HStack(spacing: 0) {
+            if side { UI.canvas.frame(width: 16).overlay(alignment: .trailing) { Line(vertical: true) } }
+            VStack(alignment: .leading, spacing: 5) {
+                Capsule().fill(UI.ink).frame(width: 14, height: 3)
+                Capsule().fill(UI.secondary.opacity(0.5)).frame(height: 3)
+                Capsule().fill(UI.accent).frame(width: 10, height: 3)
+                Spacer(minLength: 0)
             }
-            .overlay(alignment: .bottom) { UI.hills[2].frame(height: 13) }
+            .padding(.horizontal, 6).padding(.top, 10)
+        }
+        .background(UI.surface)
     }
 
-    private func fixed(_ keys: String, _ what: String) -> some View {
-        HStack(spacing: 6) { KeyCap(keys); Text(what).foregroundStyle(UI.secondary) }
+    // MARK: AI
+
+    @ViewBuilder private var ai: some View {
+        row("Work offline", settings.offlineMode
+            ? "Nothing leaves this Mac. Apple’s model does the work: slower, and best in English. The service below waits until you’re back online."
+            : "Uses Apple’s model on this Mac instead of a service.") {
+            Toggle("Work offline", isOn: $settings.offlineMode).toggleStyle(.app).labelsHidden()
+        }
+        row("Service", settings.provider.hint) {
+            Segments(title: "Service", options: Provider.allCases.map { ($0, $0.label) }, selection: $settings.provider)
+        }
+        if settings.provider == .custom {
+            row("Base URL") {
+                TextField("Base URL", text: $settings.customURL, prompt: .placeholder("https://api.example.com/v1/")).font(.app(13.5)).fieldBox().frame(width: 330)
+            }
+        }
+        row("API key", keyHelp) {
+            SecureField("API key", text: $settings.apiKey, prompt: .placeholder(settings.provider == .custom ? "Paste the key" : "Paste your \(settings.provider.label) key"))
+                .font(.app(13.5)).onSubmit(testKey).fieldBox().frame(width: 246)
+            Button(test == .running ? "Testing…" : "Test key", action: testKey).buttonStyle(.outlined).disabled(!settings.hasKey || test == .running)
+        }
+        row("Model") {
+            if models.isEmpty || typingModel {
+                TextField("Model", text: $settings.model, prompt: .placeholder(settings.provider == .custom ? "Model name" : settings.provider.fallbackModel))
+                    .font(.app(13.5)).fieldBox().frame(width: 246)
+                if !models.isEmpty { Button("Back to the list") { typingModel = false }.buttonStyle(.quiet) }
+            } else {
+                // Keeps a model the user typed earlier selectable even if it isn't in the live list.
+                ChoiceMenu(title: "Model", current: settings.activeModel,
+                           selection: Binding(get: { settings.activeModel }, set: { if $0.isEmpty { typingModel = true } else { settings.model = $0 } })) {
+                    ForEach(models.contains(settings.activeModel) ? models : [settings.activeModel] + models, id: \.self) { Text($0).tag($0) }
+                    Divider()
+                    Text("Type a model name…").tag("")
+                }
+            }
+        }
+        row("Results", "What the palette does when a rewrite is ready.") {
+            Segments(title: "Results", options: [(true, "Show 3 versions"), (false, "Replace right away")], selection: $settings.showVersions)
+        }
+    }
+
+    private var keyHelp: Text {
+        let link = settings.provider.keyPage.map { page in
+            var link = AttributedString("Get a free key")
+            link.link = page
+            link.swiftUI.font = .app(12.5, .semibold)
+            link.swiftUI.foregroundColor = UI.accentText
+            return Text(link)
+        }
+        switch test {
+        case .works(let model): return Text("\(Text("Works").font(.app(12.5, .semibold)).foregroundStyle(UI.accentText)) with \(model). Kept in this Mac’s Keychain and sent only to your service.")
+        case .failed(let problem):
+            let problem = Text(problem).font(.app(12.5, .medium)).foregroundStyle(UI.warnText)
+            return link.map { Text("\(problem) \($0)") } ?? problem
+        case .running, nil:
+            if settings.hasKey {
+                let kept = Text("Kept in this Mac’s Keychain and sent only to \(settings.provider == .custom ? "your service" : settings.provider.label).")
+                return link.map { Text("\(kept) \($0)") } ?? kept
+            }
+            let why = Text("Dictation works without one. A key adds cleanup and rewriting.")
+            return link.map { Text("\($0). \(why)") } ?? why
+        }
     }
 
     /// Loads the models this key can use (picking a good one only if none is chosen), then sends a tiny request.
-    private func test() {
-        testResult = "Testing…"
+    private func testKey() {
+        guard settings.hasKey else { return }
+        test = .running
         Task {
             do {
                 if let found = try? await Rewriter.models(settings.provider, key: settings.apiKey), !found.isEmpty {
                     models = found
                     if settings.model.isEmpty, !found.contains(settings.activeModel) { settings.model = found[0] }
                 }
-                let reply = try await Rewriter.complete(system: "Reply with the single word OK.", text: "ping")
-                testResult = "✓ Works with \(settings.activeModel) · replied “\(reply.prefix(20))”"
+                _ = try await Rewriter.complete(system: "Reply with the single word OK.", text: "ping")
+                test = .works(settings.offlineMode ? "Apple’s model on this Mac" : settings.activeModel)
             } catch {
-                testResult = error.localizedDescription
+                test = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    // MARK: Listening
+
+    @ViewBuilder private var listening: some View {
+        row("I speak", settings.voiceLocale == "ur-IN" ? "Understands both, even mixed in one sentence." : nil) { LanguageMenu(selection: $settings.voiceLocale) }
+        row("Microphone", settings.micID == 0 ? "With AirPods in, uses the Mac’s own mic so they keep full sound quality." : nil) {
+            ChoiceMenu(title: "Microphone", current: microphones.first { $0.id == settings.micID }?.name ?? "Automatic", selection: $settings.micID) {
+                Text("Automatic").tag(0)
+                ForEach(microphones, id: \.id) { Text($0.name).tag($0.id) }
+            }
+        }
+        .onAppear { microphones = Microphones.all() }
+        row("Whisper mode", "Boosts a quiet voice, for open offices.") {
+            Toggle("Whisper mode", isOn: $settings.boostQuietVoice).toggleStyle(.app).labelsHidden()
+        }
+        HStack(spacing: 14) {
+            Text("Looking for cleanup, language or your style notes? They’re in Style, next to an example.")
+                .font(.app(13)).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+            Button("Open Style") { nav.styledApp = nil; Navigation.open(.style) }.buttonStyle(.outlined)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .background(RoundedRectangle(cornerRadius: 10).fill(UI.canvas))
+        .padding(.leading, 170).padding(.top, 6)
+    }
+
+    // MARK: Shortcuts
+
+    @ViewBuilder private var shortcuts: some View {
+        HStack(spacing: 14) {
+            KeyCap(settings.dictationKey.label)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(settings.tapToTalk ? "Tap and talk" : "Hold and talk").font(.app(14, .semibold))
+                Text("\(settings.tapToTalk ? "Tap again to finish." : "Double-tap to go hands-free.") Add ⌃ to say what to change.")
+                    .font(.app(12.5)).foregroundStyle(UI.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Segments(title: "How to talk", options: [(false, "Hold"), (true, "Tap")], selection: $settings.tapToTalk)
+            ChoiceMenu(title: "Dictation key", current: settings.dictationKey.label, selection: $settings.dictationKey) {
+                ForEach(DictationKey.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 13)
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(UI.border))
+        HotkeyList()
+    }
+
+    // MARK: About
+
+    @ViewBuilder private var about: some View {
+        VStack(spacing: 2) {
+            Logo(size: 72).padding(.bottom, 8)
+            Text("Yapsmith").font(.app(19, .semibold))
+            Text("Version \(Updates.version)").foregroundStyle(UI.secondary)
+            Button("Check for updates") { Task { await Updates.installLatest() } }.buttonStyle(.outlined).padding(.top, 10)
+        }
+        .frame(maxWidth: .infinity).padding(.top, 6).padding(.bottom, 10)
+        row("Keep a log", "What Yapsmith heard, sent and got back. Includes your text, never your key.") {
+            Toggle("Keep a log", isOn: $settings.devMode).toggleStyle(.app).labelsHidden()
+        }
+        if settings.devMode {
+            row("") {
+                Button("Copy log") { TextBridge.copy(Log.shareable()); HUD.copied() }
+                Button("Open log") { NSWorkspace.shared.open(Log.url) } // Console shows it live
+                Button("Clear") { Log.clear() }
+            }
+            .buttonStyle(.outlined)
+        }
+        row("") {
+            Button("Go through setup again") { Navigation.openSetup() }
+                .buttonStyle(AppButton(look: .quiet, color: UI.accentText)).padding(.leading, -8)
+        }
+    }
+
+    // MARK: Rows
+
+    private func row(_ title: String, _ help: String?, @ViewBuilder control: () -> some View) -> some View {
+        row(title, help.map { Text($0) }, control: control)
+    }
+
+    private func row(_ title: String, _ help: Text? = nil, @ViewBuilder control: () -> some View) -> some View {
+        HStack(alignment: .top, spacing: 18) {
+            Text(title).font(.app(13.5, .medium)).multilineTextAlignment(.trailing)
+                .frame(width: 152, alignment: .trailing).frame(minHeight: 32)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 8) { control() }.frame(minHeight: 32)
+                if let help {
+                    help.font(.app(12.5)).lineSpacing(1).foregroundStyle(UI.secondary)
+                        .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 370, alignment: .leading)
+                }
             }
         }
     }

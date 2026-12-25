@@ -3,8 +3,8 @@ import Combine
 import SwiftUI
 import UserNotifications
 
-/// The main window: text fields in it get the app's cursor and selection colors.
-final class HomeWindow: NSWindow {
+/// Our windows: text fields in them get the app's cursor and selection colors.
+final class AppWindow: NSWindow {
     override func fieldEditor(_ createFlag: Bool, for object: Any?) -> NSText? {
         let editor = super.fieldEditor(createFlag, for: object)
         editor?.useAppColors()
@@ -18,6 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var usageItem: NSMenuItem!
     private var updateItem: NSMenuItem!
     private var homeWindow: NSWindow?
+    private var settingsWindow: NSWindow?
+    private var settingsTitle: AnyCancellable?
     private var actionItems: [NSMenuItem] = []
     private var writeInItem: NSMenuItem!
     private var appearance: AnyCancellable?
@@ -31,41 +33,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         NSApp.mainMenu = Self.mainMenu()
         appearance = Settings.shared.$appearance.sink { $0.apply() } // now, and whenever Settings changes it
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = Songbird.menuBarImage
+        statusItem.button?.image = Mark.menuBarImage
 
         let menu = NSMenu()
         menu.delegate = self
-        usageItem = NSMenuItem(title: "Yapsmith \(Updates.version)", action: nil, keyEquivalent: "")
-        usageItem.isEnabled = false
-        menu.addItem(usageItem)
-        updateItem = NSMenuItem(title: "Check for Updates…", action: #selector(updateNow), keyEquivalent: "")
-        updateItem.target = self
-        menu.addItem(updateItem)
-        menu.addItem(.separator())
-        let open = NSMenuItem(title: "Open Yapsmith", action: #selector(openHome), keyEquivalent: "")
-        open.target = self
-        menu.addItem(open)
-        for action in Hotkeys.actions {
-            let entry = NSMenuItem(title: action.title, action: #selector(runAction(_:)), keyEquivalent: "")
-            entry.representedObject = action.id
-            entry.target = self
+        for id in ["palette", "rephrase", "shorten", "formalize", "prompt", "translate", "", "pasteLast"] {
+            guard let action = Hotkeys.actions.first(where: { $0.id == id }) else { menu.addItem(.separator()); continue }
+            let entry = item(id == "palette" ? "Rewrite selection…" : action.title, #selector(runAction(_:)))
+            entry.representedObject = id
             menu.addItem(entry)
             actionItems.append(entry)
         }
         writeInItem = NSMenuItem(title: "Write in", action: nil, keyEquivalent: "")
         writeInItem.submenu = NSMenu()
         for (index, script) in Settings.writeInChoices.enumerated() {
-            let choice = NSMenuItem(title: Settings.writeInTitle(script), action: #selector(chooseWriteIn(_:)), keyEquivalent: "")
+            let choice = item(Settings.writeInTitle(script), #selector(chooseWriteIn(_:)))
             choice.tag = index
-            choice.target = self
             writeInItem.submenu?.addItem(choice)
             if script == nil { writeInItem.submenu?.addItem(.separator()) }
         }
         menu.addItem(writeInItem)
         menu.addItem(.separator())
-        let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
-        settings.target = self
-        menu.addItem(settings)
+        menu.addItem(item("Open Yapsmith", #selector(openHome)))
+        menu.addItem(item("Settings…", #selector(openSettings), key: ","))
+        menu.addItem(.separator())
+        usageItem = NSMenuItem(title: "Yapsmith \(Updates.version)", action: nil, keyEquivalent: "")
+        usageItem.isEnabled = false
+        menu.addItem(usageItem)
+        updateItem = item("Check for updates…", #selector(updateNow))
+        menu.addItem(updateItem)
         menu.addItem(NSMenuItem(title: "Quit Yapsmith", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         statusItem.menu = menu
 
@@ -87,28 +83,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             Task { await Self.tapTest() }
             return
         }
-        // First launch, or something still missing: the guide walks through each step.
-        showHome(TextBridge.isTrusted(prompt: false) && Settings.shared.hasKey ? .home : .start)
+        // Someone who set everything up before there was a guide to finish doesn't need it.
+        if TextBridge.isTrusted(prompt: false), Settings.shared.hasKey { Setup.finished = true }
+        if Setup.finished { showHome() } else { showSetup(Setup.shared.next) }
+    }
+
+    private func item(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        item.target = self
+        return item
     }
 
     /// Opening the app again from Finder, Spotlight or the Dock brings the window back.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        showHome(.home)
+        showHome()
         return true
     }
 
-    // Back to a menu bar–only app once the window is closed.
+    // Back to a menu bar–only app once the last window is closed.
     func windowWillClose(_ notification: Notification) {
+        let closing = notification.object as? NSWindow
+        if closing === homeWindow, Navigation.shared.setupStep == .done { Navigation.shared.setupStep = nil } // it said to close the window
+        guard ![homeWindow, settingsWindow].contains(where: { $0 !== closing && ($0?.isVisible == true || $0?.isMiniaturized == true) }) else { return }
         NSApp.setActivationPolicy(.accessory)
     }
 
     func menuWillOpen(_ menu: NSMenu) {
         for entry in actionItems {
-            guard let id = entry.representedObject as? String, let action = Hotkeys.actions.first(where: { $0.id == id }) else { continue }
-            entry.title = "\(action.title)    \(Hotkeys.shortcut(id).label)"
+            guard let id = entry.representedObject as? String else { continue }
+            let shortcut = Hotkeys.shortcut(id)
+            entry.keyEquivalent = shortcut.menuKey ?? ""
+            entry.keyEquivalentModifierMask = shortcut.menuModifiers
+            entry.badge = shortcut.menuKey == nil ? NSMenuItemBadge(string: shortcut.label) : nil
         }
         let settings = Settings.shared
-        usageItem.title = "Yapsmith \(Updates.version) · " + (settings.offlineMode ? "offline" : settings.hasKey ? settings.provider.name : "dictation only (no AI key)")
+        usageItem.title = "Yapsmith \(Updates.version) · " + (settings.offlineMode ? "offline" : settings.hasKey ? settings.provider.name : "no AI key")
+        writeInItem.badge = NSMenuItemBadge(string: Hotkeys.shortcut("writeIn").label)
         writeInItem.title = settings.writeIn == nil ? "Write in" : "Write in: \(Settings.writeInTitle(settings.writeIn))"
         for choice in writeInItem.submenu?.items ?? [] where !choice.isSeparatorItem {
             choice.state = Settings.writeInChoices[choice.tag] == settings.writeIn ? .on : .off
@@ -117,7 +127,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     @objc private func chooseWriteIn(_ sender: NSMenuItem) {
         Settings.shared.writeIn = Settings.writeInChoices[sender.tag]
-        HUD.show("Writing in \(Settings.writeInTitle(Settings.shared.writeIn).lowercased())", .done)
+        Self.showWriteIn()
+    }
+
+    private static func showWriteIn() {
+        let script = Settings.shared.writeIn
+        HUD.show(script == nil ? "Writing in each app’s style" : script == .auto ? "Writing as spoken" : "Writing in \(Settings.writeInTitle(script))", .info("globe"))
     }
 
     @objc private func runAction(_ sender: NSMenuItem) {
@@ -135,7 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         case "translate": await Palette.shared.quick(Action.translate)
         case "writeIn":
             Settings.shared.writeIn = Settings.nextWriteIn(after: Settings.shared.writeIn)
-            HUD.show("Writing in \(Settings.writeInTitle(Settings.shared.writeIn).lowercased())", .done)
+            showWriteIn()
         case "pasteLast":
             // For when the text landed in the wrong place, or the field lost it.
             guard let last = History.shared.entries.first(where: \.isVoice) else { return HUD.show("Nothing dictated yet", .error) }
@@ -174,7 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         if response.notification.request.identifier == "update" { return await Updates.installLatest() }
-        await MainActor.run { showHome(.home) }
+        await MainActor.run { showHome() }
     }
 
     // Shown, and kept in Notification Center, even while the Yapsmith window is in front.
@@ -182,37 +197,76 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         [.banner, .list]
     }
 
-    @objc private func openHome() { showHome(.home) }
-    @objc private func openSettings() { showHome(.settings) }
+    @objc private func openHome() { showHome() }
+    @objc private func openSettings() { showSettings(Navigation.shared.settingsPage) }
 
-    func showHome(_ tab: HomeTab) {
-        Navigation.shared.tab = tab
-        if homeWindow == nil {
-            let window = HomeWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 660),
+    func showSetup(_ step: SetupStep) {
+        Navigation.shared.setupStep = step
+        showHome()
+    }
+
+    func showSettings(_ page: SettingsPage) {
+        Navigation.shared.settingsPage = page
+        if settingsWindow == nil {
+            let window = AppWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 532), styleMask: [.titled, .closable, .miniaturizable],
+                                   backing: .buffered, defer: false)
+            window.titlebarAppearsTransparent = true
+            window.titlebarSeparatorStyle = .none
+            window.backgroundColor = NSColor(UI.canvas) // behind the title
+            window.isReleasedWhenClosed = false
+            window.collectionBehavior.insert(.moveToActiveSpace)
+            window.delegate = self
+            let host = NSHostingView(rootView: SettingsView(settings: .shared, setup: .shared, nav: .shared))
+            host.sizingOptions = []
+            window.contentView = host
+            window.center()
+            settingsTitle = Navigation.shared.$settingsPage.sink { [weak window] in window?.title = $0.rawValue }
+            settingsWindow = window
+        }
+        bringForward(settingsWindow)
+    }
+
+    /// On `tab`, or where it was left.
+    func showHome(_ tab: HomeTab? = nil) {
+        if let tab {
+            Navigation.shared.tab = tab
+            Navigation.shared.setupStep = nil
+        }
+        let isNew = homeWindow == nil
+        if isNew {
+            let window = AppWindow(contentRect: NSRect(x: 0, y: 0, width: 1080, height: 720),
                                     styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                                     backing: .buffered, defer: false)
             window.title = "Yapsmith"
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
+            window.toolbar = NSToolbar() // empty: it makes the title bar as tall as ours, with the traffic lights in its middle
+            window.toolbarStyle = .unified
             window.isReleasedWhenClosed = false
             // Without this, opening the window while a full-screen app is in front left it on the desktop, out of sight:
             // becoming a regular app (below) moves it there, and macOS stayed on the full-screen app.
             window.collectionBehavior.insert(.moveToActiveSpace)
             window.delegate = self
-            window.contentView = NSHostingView(rootView: HomeView(nav: .shared, history: .shared, settings: .shared))
+            window.contentView = NSHostingView(rootView: MainView(nav: .shared, history: .shared, settings: .shared))
             window.setFrameAutosaveName("YapsmithHome")
             if !window.setFrameUsingName("YapsmithHome") { window.center() }
             homeWindow = window
         }
-        NSApp.setActivationPolicy(.regular) // Dock icon and ⌘Tab while the window is open
+        bringForward(homeWindow)
+        if isNew { homeWindow?.makeFirstResponder(nil) } // or the search field starts out with the cursor in it
+    }
+
+    private func bringForward(_ window: NSWindow?) {
+        NSApp.setActivationPolicy(.regular) // Dock icon and ⌘Tab while a window is open
         NSApp.activate(ignoringOtherApps: true)
-        homeWindow?.makeKeyAndOrderFront(nil)
+        window?.makeKeyAndOrderFront(nil)
     }
 
     /// Without these menus, ⌘V/⌘C/⌘Q/⌘W don't work in our windows (e.g. pasting the API key).
     private static func mainMenu() -> NSMenu {
         let main = NSMenu()
         let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         appMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         appMenu.addItem(withTitle: "Quit Yapsmith", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let edit = NSMenu(title: "Edit")

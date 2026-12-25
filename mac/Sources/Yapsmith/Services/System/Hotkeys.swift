@@ -5,19 +5,30 @@ struct Shortcut: Codable, Equatable {
     var keyCode: Int
     var modifiers: Int // Carbon flags
     var label: String
+
+    /// The key as a menu wants it; nil for ones it can't draw, like F5.
+    var menuKey: String? {
+        let key = label.drop { "⌃⌥⇧⌘".contains($0) }
+        return key.count == 1 && key.unicodeScalars.allSatisfy { $0.value > 32 && $0.value < 0xF700 } ? key.lowercased() : nil
+    }
+
+    var menuModifiers: NSEvent.ModifierFlags {
+        let flags: [(carbon: Int, flag: NSEvent.ModifierFlags)] = [(controlKey, .control), (optionKey, .option), (shiftKey, .shift), (cmdKey, .command)]
+        return flags.reduce(into: []) { if modifiers & $1.carbon != 0 { $0.insert($1.flag) } }
+    }
 }
 
 /// Global hotkeys through Carbon: still the only public API that works system-wide without Input Monitoring.
 enum Hotkeys {
     static let actions: [(id: String, title: String, fallback: Shortcut)] = [
-        ("palette", "Open palette", Shortcut(keyCode: kVK_ANSI_2, modifiers: optionKey, label: "⌥2")),
-        ("rephrase", "Rephrase selection", Shortcut(keyCode: kVK_ANSI_3, modifiers: optionKey, label: "⌥3")),
-        ("shorten", "Shorten selection", Shortcut(keyCode: kVK_ANSI_4, modifiers: optionKey, label: "⌥4")),
-        ("formalize", "Formalize selection", Shortcut(keyCode: kVK_ANSI_5, modifiers: optionKey, label: "⌥5")),
-        ("prompt", "Turn selection into a prompt", Shortcut(keyCode: kVK_ANSI_6, modifiers: optionKey, label: "⌥6")),
         ("pasteLast", "Paste last dictation", Shortcut(keyCode: kVK_ANSI_1, modifiers: optionKey, label: "⌥1")),
+        ("palette", "Open the palette", Shortcut(keyCode: kVK_ANSI_2, modifiers: optionKey, label: "⌥2")),
+        ("rephrase", "Rephrase", Shortcut(keyCode: kVK_ANSI_3, modifiers: optionKey, label: "⌥3")),
+        ("shorten", "Shorten", Shortcut(keyCode: kVK_ANSI_4, modifiers: optionKey, label: "⌥4")),
+        ("formalize", "Formalize", Shortcut(keyCode: kVK_ANSI_5, modifiers: optionKey, label: "⌥5")),
+        ("prompt", "Turn into a prompt", Shortcut(keyCode: kVK_ANSI_6, modifiers: optionKey, label: "⌥6")),
         ("writeIn", "Switch “Write in”", Shortcut(keyCode: kVK_ANSI_7, modifiers: optionKey, label: "⌥7")),
-        ("translate", "Translate selection", Shortcut(keyCode: kVK_ANSI_8, modifiers: optionKey, label: "⌥8")),
+        ("translate", "Translate", Shortcut(keyCode: kVK_ANSI_8, modifiers: optionKey, label: "⌥8")),
     ]
     static var run: (String) -> Void = { _ in }
     private static var handlers: [UInt32: () -> Void] = [:]
@@ -25,20 +36,25 @@ enum Hotkeys {
     private static var installed = false
 
     static func shortcut(_ id: String) -> Shortcut {
-        UserDefaults.standard.data(forKey: "hotkey.\(id)").flatMap { try? JSONDecoder().decode(Shortcut.self, from: $0) }
+        UserDefaults.app.data(forKey: "hotkey.\(id)").flatMap { try? JSONDecoder().decode(Shortcut.self, from: $0) }
             ?? actions.first { $0.id == id }!.fallback
     }
 
     static func set(_ id: String, _ shortcut: Shortcut?) {
-        UserDefaults.standard.set(shortcut.flatMap { try? JSONEncoder().encode($0) }, forKey: "hotkey.\(id)")
+        UserDefaults.app.set(shortcut.flatMap { try? JSONEncoder().encode($0) }, forKey: "hotkey.\(id)")
         apply()
+    }
+
+    /// Lets go of every hotkey, until `apply`.
+    static func pause() {
+        refs.forEach { UnregisterEventHotKey($0) }
+        refs = []
     }
 
     /// (Re)registers every hotkey; call again after the user changes one.
     static func apply() {
         if !installed { installHandler(); installed = true }
-        refs.forEach { UnregisterEventHotKey($0) }
-        refs = []
+        pause()
         for (index, action) in actions.enumerated() {
             let shortcut = shortcut(action.id), id = UInt32(index + 1)
             handlers[id] = { run(action.id) }
