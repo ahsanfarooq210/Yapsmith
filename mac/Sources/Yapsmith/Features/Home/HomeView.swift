@@ -12,18 +12,18 @@ struct HomeView: View {
         Group {
             if nav.tab == .start {
                 // First run: a focused page, no sidebar.
-                GetStartedView(settings: settings, nav: nav, setup: setup).panel()
+                GetStartedView(settings: settings, nav: nav, setup: setup)
             } else {
-                HStack(spacing: 8) {
+                HStack(spacing: 0) {
                     sidebar
-                    page.frame(maxWidth: .infinity, maxHeight: .infinity).panel()
+                    page.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
         }
-        .padding(8)
-        .background(UI.canvas)
+        .font(.app(13)).foregroundStyle(UI.ink)
+        .background(UI.surface)
         .ignoresSafeArea() // the window's traffic lights sit over the sidebar
-        .tint(UI.accentText)
+        .tint(UI.accent)
         .frame(minWidth: 900, minHeight: 620)
         .task { await setup.watch() }
     }
@@ -43,15 +43,15 @@ struct HomeView: View {
     // MARK: Sidebar
 
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 20) {
             HStack(spacing: 10) {
-                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 30, height: 30).accessibilityHidden(true)
+                Logo(size: 30)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Yapsmith").fontWeight(.semibold)
-                    Text("Version \(Updates.version)").font(.caption).foregroundStyle(UI.secondary)
+                    Text("Yapsmith").font(.app(16, .bold)).tracking(-0.16)
+                    Text("Version \(Updates.version)").font(.app(12)).foregroundStyle(UI.secondary)
                 }
             }
-            .padding(.horizontal, 6).padding(.top, 34)
+            .padding(.horizontal, 6).padding(.top, 46)
 
             VStack(spacing: 2) {
                 navRow(.home)
@@ -59,41 +59,42 @@ struct HomeView: View {
                 navRow(.notes, count: library.notes.count)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text("Library").font(.caption.weight(.medium)).foregroundStyle(UI.tertiary).padding(.horizontal, 10).padding(.bottom, 4)
+                Text("Library").font(.app(12, .semibold)).foregroundStyle(UI.secondary).padding(.horizontal, 10).padding(.bottom, 5)
                 navRow(.dictionary, count: library.words.count)
                 navRow(.snippets, count: library.snippets.count)
                 navRow(.styles, count: library.styles.count)
             }
             Spacer(minLength: 0)
             if let next = setup.next { setupCard(next) }
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 6) {
                 navRow(.settings)
                 HStack(spacing: 8) {
-                    Circle().fill(settings.canRewrite ? UI.ok : UI.warnText).frame(width: 7, height: 7)
+                    Circle().fill(settings.canRewrite ? UI.accent : UI.warnText).frame(width: 7, height: 7)
                     Text(settings.canRewrite ? settings.aiLabel : "Dictation only · no AI key")
                         .lineLimit(1).truncationMode(.middle)
                 }
-                .font(.caption).foregroundStyle(UI.secondary).padding(.horizontal, 10).padding(.vertical, 2)
+                .font(.app(12)).foregroundStyle(UI.secondary).padding(.horizontal, 10)
             }
         }
-        .padding(.horizontal, 2).padding(.bottom, 4)
-        .frame(width: 216)
+        .padding(.horizontal, 12).padding(.bottom, 14)
+        .frame(width: 224)
+        .frame(maxHeight: .infinity)
+        .background(UI.canvas)
     }
 
     private func navRow(_ tab: HomeTab, count: Int? = nil) -> some View {
         let selected = nav.tab == tab
         return Button { nav.tab = tab } label: {
             HStack(spacing: 10) {
-                Image(systemName: tab.symbol).frame(width: 18)
-                Text(tab.rawValue)
+                Image(systemName: tab.symbol).font(.system(size: 14, weight: .medium)).frame(width: 18)
+                    .foregroundStyle(selected ? UI.accentStrong : UI.secondary)
+                Text(tab.rawValue).font(.app(14, selected ? .bold : .medium))
                 Spacer()
-                if let count { Text("\(count)").font(.caption).foregroundStyle(UI.tertiary) }
+                if let count { Text("\(count)").font(.app(12, selected ? .bold : .regular)).foregroundStyle(selected ? UI.accentStrong : UI.secondary) }
             }
-            .fontWeight(selected ? .medium : .regular)
-            .foregroundStyle(selected ? UI.ink : UI.nav)
-            .padding(.horizontal, 10).frame(height: 32)
-            .background(RoundedRectangle(cornerRadius: 8).fill(selected ? UI.surface : .clear)
-                .shadow(color: .black.opacity(selected ? 0.07 : 0), radius: 1, y: 1))
+            .foregroundStyle(selected ? UI.accentStrong : UI.ink)
+            .padding(.horizontal, 10).frame(height: 34)
+            .background(RoundedRectangle(cornerRadius: 8).fill(selected ? UI.control : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -103,20 +104,22 @@ struct HomeView: View {
     private func setupCard(_ next: SetupStep) -> some View {
         let done = setup.doneCount, total = SetupStep.allCases.count
         return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Finish setup").font(.callout.weight(.semibold))
+            HStack(alignment: .firstTextBaseline) {
+                Text("Finish setup").font(.app(14, .bold))
                 Spacer()
-                Text("\(done) of \(total)").font(.caption).foregroundStyle(UI.secondary)
+                Text("\(done) of \(total)").font(.app(12)).foregroundStyle(UI.secondary)
             }
             // Drawn by hand: the system bar turns grey whenever the window isn't focused.
-            Capsule().fill(UI.track).frame(height: 6)
+            Capsule().fill(UI.control).frame(height: 6)
                 .overlay(alignment: .leading) {
                     GeometryReader { bar in Capsule().fill(UI.accent).frame(width: bar.size.width * CGFloat(done) / CGFloat(total)) }
                 }
                 .accessibilityElement().accessibilityLabel("\(done) of \(total) steps done")
-            Text(next.hint).font(.caption).foregroundStyle(UI.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(next.hint).font(.app(12)).foregroundStyle(UI.secondary).fixedSize(horizontal: false, vertical: true)
             Button { nav.tab = .start } label: { Text("Continue setup").frame(maxWidth: .infinity) }
+                .buttonStyle(CapsuleButton(height: 30))
         }
-        .card(padding: 12)
+        .padding(13)
+        .background(RoundedRectangle(cornerRadius: 14).fill(UI.surface))
     }
 }

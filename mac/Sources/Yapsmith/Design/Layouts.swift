@@ -9,8 +9,8 @@ struct Columns<Main: View, Side: View>: View {
     @State private var width: CGFloat = 1000
 
     var body: some View {
-        let wide = width >= sideWidth + minMain + 28
-        let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 28)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 24))
+        let wide = width >= sideWidth + minMain + 24
+        let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 24)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 24))
         layout {
             main.frame(maxWidth: .infinity, alignment: .topLeading)
             side.frame(width: wide ? sideWidth : nil).frame(maxWidth: wide ? nil : .infinity, alignment: .topLeading)

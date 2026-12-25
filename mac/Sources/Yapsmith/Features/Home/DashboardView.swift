@@ -7,24 +7,22 @@ struct DashboardView: View {
     @ObservedObject var settings: Settings
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                HStack(alignment: .firstTextBaseline, spacing: 16) {
-                    Text(greeting).font(.system(size: 26, weight: .semibold))
-                    Spacer(minLength: 0)
-                    Menu {
-                        LanguagePicker(selection: $settings.voiceLocale).pickerStyle(.inline)
-                    } label: {
-                        Label(Dictation.languages.first { $0.0 == settings.voiceLocale }?.1 ?? settings.voiceLocale, systemImage: "mic")
+        GeometryReader { page in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    hero
+                    VStack(alignment: .leading, spacing: 26) {
+                        if !history.entries.isEmpty { stats }
+                        recent
+                        Spacer(minLength: 0)
+                        tryIt
                     }
-                    .fixedSize()
-                    .help("The language you speak")
+                    .padding(.horizontal, 48).padding(.top, 22).padding(.bottom, 28)
+                    .pageColumn()
+                    .frame(maxHeight: .infinity)
                 }
-                hero
-                tryIt
-                recent
+                .frame(minHeight: page.size.height, alignment: .top) // so the tip sits at the bottom of a tall window
             }
-            .columnPage()
         }
     }
 
@@ -36,45 +34,63 @@ struct DashboardView: View {
         }
     }
 
+    /// The number that matters, over the hills. They run the page's full width; the text keeps to its column.
     private var hero: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(Duration.seconds(history.timeSaved).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated)))
-                    .font(.system(size: 48, weight: .semibold)).foregroundStyle(UI.ink)
-                Text("saved by talking instead of typing").foregroundStyle(UI.secondary)
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 16) {
+                PageTitle(greeting)
+                Spacer(minLength: 0)
+                LanguageMenu(selection: $settings.voiceLocale, onHero: true).help("The language you speak")
             }
+            VStack(alignment: .leading, spacing: 6) {
+                Text(history.entries.isEmpty ? "Say hello"
+                    : Duration.seconds(history.timeSaved).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated)))
+                    .font(.app(64, .bold)).tracking(-2.9).lineLimit(1).minimumScaleFactor(0.6)
+                Text(history.entries.isEmpty ? "Your saved time shows up here once you start talking" : "saved by talking instead of typing")
+                    .font(.app(16, .medium))
+            }
+            .foregroundStyle(UI.ink)
             .accessibilityElement(children: .combine)
             .help("Compared with typing the same words at 40 words a minute")
-            FlowLayout(spacing: 8) {
-                ForEach(Array(details.enumerated()), id: \.offset) { index, item in
-                    if index > 0 { Text("·").foregroundStyle(UI.tertiary).accessibilityHidden(true) }
-                    Text(item.text).help(item.help)
+        }
+        .padding(.horizontal, 48).padding(.top, 40)
+        .pageColumn()
+        .frame(height: 312, alignment: .top)
+        .background { Hills() }
+        .background(UI.sky)
+    }
+
+    /// The numbers behind the big one.
+    private var stats: some View {
+        HStack(alignment: .top, spacing: 12) {
+            ForEach(details, id: \.label) { item in
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(item.value).font(.app(22, .bold)).tracking(-0.44)
+                    Text(item.label).font(.app(14)).foregroundStyle(UI.secondary)
                 }
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                .help(item.help)
             }
-            .font(.callout).foregroundStyle(UI.secondary)
-            .padding(.top, 8)
         }
     }
 
-    /// The numbers behind the big one, in one quiet line.
-    private var details: [(text: String, help: String)] {
+    private var details: [(value: String, label: String, help: String)] {
         var items = [
-            ("\(history.today) today", "Dictations and rewrites today"),
-            ("\(history.thisWeek) this week", "\(history.entries.count) in total"),
-            ("\(history.wordsSpoken.formatted()) words spoken", "Across all your dictations"),
+            (value: "\(history.today)", label: "today", help: "Dictations and rewrites today"),
+            (value: "\(history.thisWeek)", label: "this week", help: "\(history.entries.count) in total"),
+            (value: history.wordsSpoken.formatted(), label: "words spoken", help: "Across all your dictations"),
         ]
-        if let speed = history.wordsPerMinute { items.append(("\(speed) words a minute", "How fast you talk when dictating")) }
+        if let speed = history.wordsPerMinute { items.append((value: "\(speed)", label: "words a minute", help: "How fast you talk when dictating")) }
         return items
     }
 
     private var tryIt: some View {
         HStack(spacing: 10) {
-            Image(systemName: "mic").foregroundStyle(UI.accentText).accessibilityHidden(true)
-            tip.foregroundStyle(UI.secondary)
+            Image(systemName: "mic").font(.system(size: 14, weight: .semibold)).foregroundStyle(UI.accentText).accessibilityHidden(true)
+            tip.font(.app(14)).foregroundStyle(UI.secondary).fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, 16).padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10).fill(UI.subtle))
     }
 
     /// The first-run hint until there's history, then one feature a day so people find them all.
@@ -99,24 +115,28 @@ struct DashboardView: View {
     }
 
     private var recent: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Recent").font(.headline)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                SectionTitle("Recent")
                 Spacer()
-                if !history.entries.isEmpty { Button("See all") { nav.tab = .history }.buttonStyle(.link).foregroundStyle(UI.accentText) }
+                if !history.entries.isEmpty {
+                    Button { nav.tab = .history } label: { Text("See all").font(.app(13, .bold)).foregroundStyle(UI.accentText) }
+                        .buttonStyle(.plain)
+                }
             }
             if history.entries.isEmpty {
                 Text("Your dictations and rewrites show up here.")
-                    .foregroundStyle(UI.secondary)
+                    .font(.app(14)).foregroundStyle(UI.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(18)
-                    .background(RoundedRectangle(cornerRadius: 12).strokeBorder(UI.field, style: StrokeStyle(lineWidth: 1, dash: [5])))
+                    .dashedCard()
             } else {
-                RowGroup {
+                VStack(spacing: 0) {
                     ForEach(history.entries.prefix(5)) { entry in
+                        Rectangle().fill(UI.border).frame(height: 1)
                         Button { nav.historyEntry = entry.id; nav.tab = .history } label: {
-                            HistoryLine(entry: entry, when: entry.date.formatted(.relative(presentation: .named)))
-                                .padding(.horizontal, 16).padding(.vertical, 11).contentShape(Rectangle())
+                            HistoryLine(entry: entry, when: entry.date.formatted(.relative(presentation: .named)), iconSize: 22)
+                                .frame(height: 45).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .contextMenu {
