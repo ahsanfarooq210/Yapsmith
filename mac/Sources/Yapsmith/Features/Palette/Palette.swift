@@ -6,6 +6,11 @@ import SwiftUI
 final class PalettePanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override func cancelOperation(_ sender: Any?) { close() }
+    override func fieldEditor(_ createFlag: Bool, for object: Any?) -> NSText? {
+        let editor = super.fieldEditor(createFlag, for: object)
+        editor?.useAppColors()
+        return editor
+    }
     // Like Spotlight: clicking into another app closes the palette, since Esc can't reach it once it lost focus.
     override func resignKey() {
         super.resignKey()

@@ -8,36 +8,33 @@ struct NotesView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 26) {
                 PageHeader(title: "Notes", subtitle: "When no text box is selected, what you say is saved here.")
                 RowGroup {
                     HStack(spacing: 8) {
-                        TextField("New note", text: $text, prompt: Text("Type a note, or \(settings.dictationHint) anywhere"), axis: .vertical)
-                            .textFieldStyle(.roundedBorder).lineLimit(1...4).onSubmit(add)
+                        TextField("New note", text: $text, prompt: .placeholder("Type a note, or \(settings.dictationHint) anywhere"), axis: .vertical)
+                            .font(.app(13.5, for: text)).lineLimit(1...4).onSubmit(add).fieldBox()
                         Button("Add", action: add)
-                            .buttonStyle(.borderedProminent).tint(UI.accent)
+                            .buttonStyle(.filled)
                             .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
-                    .padding(.horizontal, 18).padding(.vertical, 12)
-                    if library.notes.isEmpty {
-                        Text("No notes yet.").foregroundStyle(UI.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 18).padding(.vertical, 14)
-                    }
+                    .padding(.horizontal, 18).padding(.vertical, 13)
                     ForEach(library.notes) { note in
-                        HStack(alignment: .top, spacing: 12) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(note.text).foregroundStyle(UI.ink).textSelection(.enabled)
-                                Text("\(note.app) · \(note.date.formatted(.relative(presentation: .named)))").font(.caption).foregroundStyle(UI.tertiary)
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(note.text).font(.app(14, .medium, for: note.text)).foregroundStyle(UI.ink).textSelection(.enabled)
+                                Text("\(note.app) · \(note.date.formatted(.relative(presentation: .named)))").font(.app(12)).foregroundStyle(UI.secondary)
                             }
                             Spacer(minLength: 8)
-                            Button { TextBridge.copy(note.text) } label: { Image(systemName: "doc.on.doc") }
-                                .buttonStyle(.borderless).foregroundStyle(UI.tertiary).help("Copy").accessibilityLabel("Copy note")
-                            Button { library.notes.removeAll { $0.id == note.id } } label: { Image(systemName: "trash") }
-                                .buttonStyle(.borderless).foregroundStyle(UI.tertiary).help("Delete").accessibilityLabel("Delete note")
+                            IconButton("doc.on.doc", "Copy note") { TextBridge.copy(note.text) }.help("Copy")
+                            IconButton("trash", "Delete note") { library.notes.removeAll { $0.id == note.id } }.help("Delete")
                         }
-                        .padding(.horizontal, 18).padding(.vertical, 12)
+                        .padding(.horizontal, 18).padding(.vertical, 13)
                     }
+                }
+                if library.notes.isEmpty {
+                    EmptyMeadow(title: "No notes yet",
+                                text: "\(settings.tapToTalk ? "Tap" : "Hold") \(settings.dictationKey.label) anywhere and say what’s on your mind. It lands here.")
                 }
             }
             .columnPage()

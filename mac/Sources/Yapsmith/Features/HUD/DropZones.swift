@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Wispr's drop zones: the screen dims and the three spots the pill can dock to show as soft capsules, the one it
-/// would land in brighter and slightly larger. Sizes and colours are Wispr's.
+/// Where the pill can dock: the screen dims green and the three spots show as soft capsules, the one it would land in
+/// brighter and slightly larger.
 struct DropZones: View {
     let area: NSRect // the docking area of `screen`
     let screen: NSRect
@@ -10,13 +10,13 @@ struct DropZones: View {
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.6)
+            HUDColor.dim.opacity(0.65)
             ForEach(HUD.Edge.allCases, id: \.self) { edge in
-                let lit = edge == nearest, size = edge.along(CGSize(width: 124, height: 86))
-                Capsule().fill(.white.opacity(lit ? 0.8 : 0.4))
+                let lit = edge == nearest, size = edge == .bottom ? CGSize(width: 180, height: 84) : CGSize(width: 72, height: 104)
+                Capsule().fill(lit ? HUDColor.accent : HUDColor.zone.opacity(0.42))
                     .frame(width: size.width, height: size.height)
                     .scaleEffect(lit ? 1.08 : 1)
-                    .position(local(edge.point(10 + 43, in: area))) // 10 pt in from the edge, to the zone's centre
+                    .position(local(edge.point(12 + (edge == .bottom ? 42 : 36), in: area))) // 12 pt in from the edge, to the zone's centre
             }
         }
         .animation(.easeOut(duration: 0.15), value: nearest)

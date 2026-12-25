@@ -34,6 +34,9 @@ enum Snapshot {
                     "Unfortunately, I need to cancel tomorrow's meeting due to time constraints. Please suggest a time next week.",
                 ]
             }, paletteView, NSSize(width: 600, height: 620)),
+            ("5-error", { palette.versions = []; palette.error = "Can’t reach Groq. Check your internet connection." }, paletteView, NSSize(width: 600, height: 620)),
+            ("5-busy", { palette.error = nil; palette.busy = true }, paletteView, NSSize(width: 600, height: 620)),
+            ("5-write", { palette.busy = false; palette.source = "" }, paletteView, NSSize(width: 600, height: 620)),
         ]
         for (name, prepare, view, size) in shots {
             prepare()

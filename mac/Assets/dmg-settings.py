@@ -1,4 +1,4 @@
-# dmgbuild settings: Yapsmith on the left, Applications on the right, dark background with an arrow.
+# dmgbuild settings: Yapsmith on the left, Applications on the right, an arrow between them over the hills.
 # Positions match the arrow drawn by make-assets.swift. Run by `./build.sh dmg`.
 app = defines["app"]
 

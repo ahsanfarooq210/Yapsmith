@@ -3,6 +3,15 @@ import Combine
 import SwiftUI
 import UserNotifications
 
+/// The main window: text fields in it get the app's cursor and selection colors.
+final class HomeWindow: NSWindow {
+    override func fieldEditor(_ createFlag: Bool, for object: Any?) -> NSText? {
+        let editor = super.fieldEditor(createFlag, for: object)
+        editor?.useAppColors()
+        return editor
+    }
+}
+
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate, UNUserNotificationCenterDelegate {
     private var statusItem: NSStatusItem!
@@ -22,7 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         NSApp.mainMenu = Self.mainMenu()
         appearance = Settings.shared.$appearance.sink { $0.apply() } // now, and whenever Settings changes it
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "wand.and.stars", accessibilityDescription: "Yapsmith")
+        statusItem.button?.image = Songbird.menuBarImage
 
         let menu = NSMenu()
         menu.delegate = self
@@ -179,9 +188,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     func showHome(_ tab: HomeTab) {
         Navigation.shared.tab = tab
         if homeWindow == nil {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 660),
-                                  styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-                                  backing: .buffered, defer: false)
+            let window = HomeWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 660),
+                                    styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                                    backing: .buffered, defer: false)
             window.title = "Yapsmith"
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden

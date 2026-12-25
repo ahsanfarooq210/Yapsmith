@@ -30,11 +30,10 @@ struct AppIcon: View {
                 .accessibilityHidden(true)
         } else {
             Text(name.prefix(1).uppercased())
-                .font(.system(size: size * 0.42, weight: .semibold))
-                .foregroundStyle(UI.nav)
+                .font(.app(size * 0.5, .bold, for: name))
+                .foregroundStyle(UI.accentStrong)
                 .frame(width: size, height: size)
-                .background(RoundedRectangle(cornerRadius: size * 0.25).fill(UI.subtle))
-                .overlay(RoundedRectangle(cornerRadius: size * 0.25).strokeBorder(UI.border))
+                .background(RoundedRectangle(cornerRadius: size * 0.25).fill(UI.control))
                 .accessibilityHidden(true)
         }
     }

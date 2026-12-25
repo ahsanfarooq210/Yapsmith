@@ -10,14 +10,17 @@ struct HotkeyRecorder: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            if recording { Text("esc cancels · delete resets").font(.caption).foregroundStyle(UI.secondary) }
+            if recording { Text("esc cancels · delete resets").font(.app(12)).foregroundStyle(UI.secondary) }
             Button { recording ? stop() : start() } label: {
                 Text(recording ? "Press keys…" : label)
-                    .font(recording ? .callout.weight(.medium) : .system(.body, design: .monospaced))
-                    .frame(minWidth: 72)
+                    .font(recording ? .app(13, .semibold) : .keys(14)).foregroundStyle(UI.ink)
+                    .padding(.horizontal, 10).frame(minWidth: 58, minHeight: 30)
+                    // A key: the darker shape behind shows as its thicker bottom edge.
+                    .background(RoundedRectangle(cornerRadius: 8).fill(UI.surface).padding([.top, .horizontal], 1).padding(.bottom, 2))
+                    .background(RoundedRectangle(cornerRadius: 9).fill(recording ? UI.accent : UI.field))
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(.bordered)
-            .tint(recording ? UI.accent : nil)
+            .buttonStyle(.plain)
         }
         .onAppear { label = Hotkeys.shortcut(id).label }
         .onDisappear(perform: stop)
