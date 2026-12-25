@@ -1,10 +1,16 @@
-// Draws the app icon and the DMG background. Run from mac/: `swift Assets/make-assets.swift`
-// Writes Assets/AppIcon.icns and Assets/dmg-background.tiff (1x + 2x), which build.sh uses.
+// Draws the app icon and the DMG background. The logo is the app's own Songbird.swift, so run from mac/:
+// cat Sources/Yapsmith/Design/{SVGPath,Songbird}.swift Assets/make-assets.swift > /tmp/make-assets.swift && swift /tmp/make-assets.swift
+// Writes Assets/AppIcon.icns, Assets/AppIcon-256.png and Assets/dmg-background.tiff (1x + 2x); build.sh uses the first and last.
 import AppKit
 
 let assets = URL(fileURLWithPath: "Assets")
-let blue = NSColor(red: 0.29, green: 0.47, blue: 1.0, alpha: 1)
-let violet = NSColor(red: 0.55, green: 0.30, blue: 0.96, alpha: 1)
+
+extension NSColor {
+    /// 0xRRGGBB in sRGB; the app's own copy is in Theme.swift.
+    convenience init(hex: UInt32) {
+        self.init(srgbRed: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+    }
+}
 
 func render(_ size: CGFloat, _ draw: (CGFloat) -> Void) -> NSBitmapImageRep {
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size), pixelsHigh: Int(size), bitsPerSample: 8,
@@ -16,37 +22,22 @@ func render(_ size: CGFloat, _ draw: (CGFloat) -> Void) -> NSBitmapImageRep {
     return rep
 }
 
-func symbol(_ name: String, pointSize: CGFloat, weight: NSFont.Weight, color: NSColor) -> NSImage {
-    let config = NSImage.SymbolConfiguration(pointSize: pointSize, weight: weight).applying(.init(paletteColors: [color]))
-    return NSImage(systemSymbolName: name, accessibilityDescription: nil)!.withSymbolConfiguration(config)!
-}
-
-/// macOS icon grid: the shape fills 824 of 1024 with a ~185 corner radius, leaving room for the system shadow.
+/// macOS icon grid: the tile fills 824 of 1024, leaving room for the system shadow.
 func icon(_ s: CGFloat) {
     let scale = s / 1024
-    let tile = NSRect(x: 100 * scale, y: 100 * scale, width: 824 * scale, height: 824 * scale)
-    let shape = NSBezierPath(roundedRect: tile, xRadius: 185 * scale, yRadius: 185 * scale)
-    NSGraphicsContext.saveGraphicsState()
-    let shadow = NSShadow()
-    shadow.shadowColor = NSColor.black.withAlphaComponent(0.35)
-    shadow.shadowOffset = NSSize(width: 0, height: -12 * scale)
-    shadow.shadowBlurRadius = 28 * scale
-    shadow.set()
-    blue.setFill()
-    shape.fill()
-    NSGraphicsContext.restoreGraphicsState()
-    NSGradient(starting: blue, ending: violet)!.draw(in: shape, angle: -45)
-    // Soft highlight on the top half gives the glassy depth of current macOS icons.
-    NSGradient(starting: NSColor.white.withAlphaComponent(0.22), ending: NSColor.white.withAlphaComponent(0))!
-        .draw(in: shape, angle: -90)
-
-    let wave = symbol("waveform", pointSize: 430 * scale, weight: .semibold, color: .white)
-    let waveSize = wave.size
-    wave.draw(in: NSRect(x: tile.midX - waveSize.width / 2, y: tile.midY - waveSize.height / 2 - 20 * scale,
-                         width: waveSize.width, height: waveSize.height))
-    let spark = symbol("sparkle", pointSize: 170 * scale, weight: .bold, color: .white)
-    spark.draw(in: NSRect(x: tile.maxX - spark.size.width - 95 * scale, y: tile.maxY - spark.size.height - 85 * scale,
-                          width: spark.size.width, height: spark.size.height))
+    let context = NSGraphicsContext.current!.cgContext
+    // The logo is drawn with y down, from the tile's top left corner.
+    context.translateBy(x: 100 * scale, y: s - 100 * scale)
+    context.scaleBy(x: 1, y: -1)
+    let tile = 824 * scale
+    context.saveGState()
+    context.setShadow(offset: CGSize(width: 0, height: -12 * scale), blur: 28 * scale, color: NSColor.black.withAlphaComponent(0.35).cgColor)
+    context.scaleBy(x: tile / 100, y: tile / 100)
+    context.addPath(Songbird.tile)
+    context.setFillColor(NSColor(hex: 0x0A5236).cgColor)
+    context.fillPath()
+    context.restoreGState()
+    Songbird.draw(in: context, size: tile, small: s <= 32)
 }
 
 /// 640×400 window: app on the left, Applications on the right, arrow between (icon centers at x 170 and 470, y 190 from top).
@@ -56,33 +47,55 @@ func background(width w: CGFloat, height h: CGFloat) -> NSBitmapImageRep {
     let k = w / 640
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-    NSGradient(starting: NSColor(red: 0.13, green: 0.13, blue: 0.16, alpha: 1),
-               ending: NSColor(red: 0.08, green: 0.08, blue: 0.10, alpha: 1))!.draw(in: NSRect(x: 0, y: 0, width: w, height: h), angle: -90)
+    let context = NSGraphicsContext.current!.cgContext
+    NSColor(hex: 0xFDF0E9).setFill()
+    NSRect(x: 0, y: 0, width: w, height: h).fill()
+
+    // The app's hills (Meadow.swift) along the bottom 130 points, under the icons' labels.
+    context.saveGState()
+    context.translateBy(x: 0, y: 130 * k)
+    context.scaleBy(x: w / 756, y: -130 * k / 312)
+    let hills: [(String, UInt32)] = [
+        ("M0 214C120 206 190 150 330 158S560 226 756 150V312H0Z", 0xD9F1CE),
+        ("M0 196c110 0 170 62 300 60s260-66 456-34V312H0Z", 0x9FDD96),
+        ("M0 262c140-26 220 12 340 14s250-52 416-22V312H0Z", 0x2FA968),
+        ("M0 292c180 14 300-22 450-14s200 22 306-2V312H0Z", 0x0F7048),
+    ]
+    for (path, color) in hills {
+        context.addPath(.svg(path))
+        context.setFillColor(NSColor(hex: color).cgColor)
+        context.fillPath()
+    }
+    context.restoreGState()
 
     let y = h - 190 * k
     let arrow = NSBezierPath()
-    arrow.move(to: NSPoint(x: 262 * k, y: y))
-    arrow.line(to: NSPoint(x: 368 * k, y: y))
+    arrow.move(to: NSPoint(x: 268 * k, y: y))
+    arrow.line(to: NSPoint(x: 370 * k, y: y))
     arrow.move(to: NSPoint(x: 350 * k, y: y + 16 * k))
     arrow.line(to: NSPoint(x: 370 * k, y: y))
     arrow.line(to: NSPoint(x: 350 * k, y: y - 16 * k))
     arrow.lineWidth = 6 * k
     arrow.lineCapStyle = .round
     arrow.lineJoinStyle = .round
-    blue.blended(withFraction: 0.35, of: violet)!.setStroke()
+    NSColor(hex: 0x0F7048).setStroke()
     arrow.stroke()
 
-    func text(_ string: String, size: CGFloat, weight: NSFont.Weight, alpha: CGFloat, y: CGFloat) {
+    for weight in ["Medium", "Bold"] {
+        CTFontManagerRegisterFontsForURL(URL(fileURLWithPath: "Sources/Yapsmith/Resources/Fonts/DMSans-\(weight).ttf") as CFURL, .process, nil)
+    }
+    func text(_ string: String, size: CGFloat, font: String, top: CGFloat) {
         let style = NSMutableParagraphStyle()
         style.alignment = .center
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: size * k, weight: weight),
-            .foregroundColor: NSColor.white.withAlphaComponent(alpha), .paragraphStyle: style,
+            .font: NSFont(name: font, size: size * k) ?? .systemFont(ofSize: size * k),
+            .foregroundColor: NSColor(hex: 0x123B2A), .paragraphStyle: style,
         ]
-        NSAttributedString(string: string, attributes: attributes).draw(in: NSRect(x: 0, y: y * k, width: w, height: (size + 8) * k))
+        NSAttributedString(string: string, attributes: attributes)
+            .draw(in: NSRect(x: 0, y: h - (top + size + 8) * k, width: w, height: (size + 8) * k))
     }
-    text("Drag Yapsmith to Applications", size: 17, weight: .semibold, alpha: 0.92, y: 78)
-    text("Then open it and follow the setup", size: 13, weight: .regular, alpha: 0.55, y: 52)
+    text("Drag Yapsmith to Applications", size: 20, font: "DMSans-Bold", top: 30)
+    text("Then open it and follow the setup", size: 14, font: "DMSans-Medium", top: 60)
     NSGraphicsContext.restoreGraphicsState()
     return rep
 }
@@ -115,4 +128,4 @@ func run(_ tool: String, _ args: [String]) throws {
 try run("/usr/bin/iconutil", ["-c", "icns", iconset.path, "-o", assets.appendingPathComponent("AppIcon.icns").path])
 try run("/usr/bin/tiffutil", ["-cathidpicheck", tmp.appendingPathComponent("bg.png").path, tmp.appendingPathComponent("bg@2x.png").path,
                               "-out", assets.appendingPathComponent("dmg-background.tiff").path])
-print("Wrote Assets/AppIcon.icns and Assets/dmg-background.tiff")
+print("Wrote Assets/AppIcon.icns, Assets/AppIcon-256.png and Assets/dmg-background.tiff")
