@@ -1,6 +1,5 @@
 import AVFoundation
 import Foundation
-import Speech
 
 /// Checks that need the running app, started by AppDelegate.
 extension AppDelegate {
@@ -38,11 +37,11 @@ extension AppDelegate {
     /// Dev tool: `Yapsmith.app/Contents/MacOS/Yapsmith --tap-test` forces AVAudioEngine's tap exception (a second tap on the
     /// same bus) and checks it comes back as an error while the app, and the pill's main-actor timer, keep running.
     static func tapTest() async {
-        let engine = AVAudioEngine(), (_, input) = AsyncStream.makeStream(of: AnalyzerInput.self)
+        let engine = AVAudioEngine()
         do {
             let format = try await Dictation.shared.prepare()
-            try Dictation.tap(engine, to: format, boost: false, into: input)
-            try Dictation.tap(engine, to: format, boost: false, into: input)
+            try Dictation.tap(engine, to: format, boost: false, into: { _ in })
+            try Dictation.tap(engine, to: format, boost: false, into: { _ in })
             print("FAIL: the second tap didn't raise")
         } catch {
             print("second tap: \(error.localizedDescription) [\((error as? Dictation.TapError)?.reason ?? "not a tap error")]")

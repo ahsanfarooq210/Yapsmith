@@ -24,9 +24,10 @@ enum SetupStep: Int, Identifiable {
     }
 
     /// What's wrong while it isn't done, for the Journal.
-    var problem: String {
+    @MainActor var problem: String {
         switch self {
-        case .microphone: "Yapsmith can’t hear you. The microphone is off."
+        case .microphone: Setup.shared.needsSpeechAccess ? "Yapsmith can’t turn speech into text. Speech Recognition is off."
+            : "Yapsmith can’t hear you. The microphone is off."
         case .accessibility: "Yapsmith can’t type for you. Accessibility is off."
         case .fnKey: "The fn key still opens the emoji picker."
         case .tryIt, .aiKey, .done: ""
@@ -34,9 +35,9 @@ enum SetupStep: Int, Identifiable {
     }
 
     /// The System Settings page where it's changed.
-    func openSystemSettings() {
+    @MainActor func openSystemSettings() {
         let page: String? = switch self {
-        case .microphone: "com.apple.preference.security?Privacy_Microphone"
+        case .microphone: "com.apple.preference.security?Privacy_\(Setup.shared.needsSpeechAccess ? "SpeechRecognition" : "Microphone")"
         case .accessibility: "com.apple.preference.security?Privacy_Accessibility"
         case .fnKey: "com.apple.Keyboard-Settings.extension"
         case .tryIt, .aiKey, .done: nil
@@ -51,6 +52,7 @@ final class Setup: ObservableObject {
     static let shared = Setup()
     @Published private var trusted = TextBridge.isTrusted(prompt: false)
     @Published private var micAllowed = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+    @Published private var speechAllowed = SpeechEngine.hasAccess
     @Published private var fnFree = Setup.fnIsFree
     @Published var fnMarkedDone = UserDefaults.app.bool(forKey: "fnStepDone") {
         didSet { UserDefaults.app.set(fnMarkedDone, forKey: "fnStepDone") }
@@ -65,11 +67,14 @@ final class Setup: ObservableObject {
     /// System Settings › Keyboard › "Press 🌐 key to": 0 is Do Nothing. Newer macOS keeps it elsewhere, so the user can also tick it off.
     static var fnIsFree: Bool { UserDefaults(suiteName: "com.apple.HIToolbox")?.object(forKey: "AppleFnUsageType") as? Int == 0 }
 
+    /// The microphone is on, but the older speech engine (macOS 14 and 15) also needs its own permission.
+    var needsSpeechAccess: Bool { micAllowed && !speechAllowed }
+
     /// The key and dictations come from elsewhere, so a view showing setup should observe Settings and History too.
     func isDone(_ step: SetupStep) -> Bool {
         if Demo.isOn, step != .aiKey { return !Demo.missing.contains(step) }
         return switch step {
-        case .microphone: micAllowed
+        case .microphone: micAllowed && speechAllowed
         case .accessibility: trusted
         case .fnKey: fnFree || fnMarkedDone || Settings.shared.dictationKey != .fn
         case .tryIt: History.shared.entries.contains(where: \.isVoice)
@@ -88,9 +93,11 @@ final class Setup: ObservableObject {
             // Assign only on change: every assignment redraws the window.
             let trusted = TextBridge.isTrusted(prompt: false)
             let micAllowed = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+            let speechAllowed = SpeechEngine.hasAccess
             let fnFree = Self.fnIsFree
             if self.trusted != trusted { self.trusted = trusted }
             if self.micAllowed != micAllowed { self.micAllowed = micAllowed }
+            if self.speechAllowed != speechAllowed { self.speechAllowed = speechAllowed }
             if self.fnFree != fnFree { self.fnFree = fnFree }
             try? await Task.sleep(for: .seconds(1))
         }

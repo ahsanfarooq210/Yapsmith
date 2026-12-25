@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Yapsmith",
-    platforms: [.macOS(.v26)], // SpeechAnalyzer (dictation) and Foundation Models (on-device AI) need macOS 26
+    platforms: [.macOS(.v14)], // 26 brings the better speech engine (Recognizer) and offline AI (Foundation Models)
     targets: [
         .target(name: "ObjCCatch", path: "Sources/ObjCCatch"), // Objective-C exceptions from AVAudioEngine, as errors
         .executableTarget(name: "Yapsmith", dependencies: ["ObjCCatch"], path: "Sources/Yapsmith",

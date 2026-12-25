@@ -77,20 +77,10 @@ enum Rewriter {
         guard let url = URL(string: provider.baseURL + "chat/completions"), url.host != nil else {
             throw YapsmithError(message: "The AI address in Settings › AI isn't valid.")
         }
-        var body: [String: Any] = ["messages": [["role": "system", "content": system], ["role": "user", "content": text]]]
-        // OpenRouter's free models are flaky and each has its own daily cap; fall back to another free one.
-        // Elsewhere the model stays exact.
-        if provider == .openRouter, model.hasSuffix(":free") {
-            body["models"] = [model, model.contains("minimax") ? "google/gemma-4-31b-it:free" : "minimax/minimax-m3.1-flash:free"]
-        } else {
-            body["model"] = model
-        }
-        // gpt-oss thinks before answering; low effort keeps short jobs like dictation cleanup fast.
-        if provider == .groq, model.contains("gpt-oss") { body["reasoning_effort"] = "low" }
         var request = authorized(url, key: settings.apiKey, timeout: timeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        request.httpBody = try JSONSerialization.data(withJSONObject: body(provider, model: model, system: system, text: text))
         let json = try await send(request, provider: provider)
         let usage = json["usage"] as? [String: Any]
         Log.add("Model \(json["model"] ?? model), tokens in \(usage?["prompt_tokens"] ?? "?") out \(usage?["completion_tokens"] ?? "?")")
@@ -101,8 +91,26 @@ enum Rewriter {
         return output
     }
 
+    static func body(_ provider: Provider, model: String, system: String, text: String) -> [String: Any] {
+        var body: [String: Any] = ["messages": [["role": "system", "content": system], ["role": "user", "content": text]]]
+        // OpenRouter's free models are flaky and each has its own daily cap; fall back to another free one.
+        // Elsewhere the model stays exact.
+        if provider == .openRouter, model.hasSuffix(":free") {
+            body["models"] = [model, model.contains("minimax") ? "google/gemma-4-31b-it:free" : "minimax/minimax-m3.1-flash:free"]
+        } else {
+            body["model"] = model
+        }
+        // gpt-oss and Luna think before answering; low effort keeps short jobs like dictation cleanup fast.
+        if (provider == .groq && model.contains("gpt-oss")) || (provider == .openAI && model.contains("-luna")) { body["reasoning_effort"] = "low" }
+        return body
+    }
+
+    /// Apple's model comes with macOS 26; without it there's no Offline mode.
+    static var hasOnDeviceModel: Bool { !SpeechEngine.isOld }
+
     /// Offline mode's model: Apple's, on this Mac. Slower and simpler than the cloud, but nothing leaves the Mac.
     static func onDevice(system: String, text: String) async throws -> String {
+        guard #available(macOS 26, *), hasOnDeviceModel else { throw YapsmithError(message: "Offline mode needs macOS 26 or later.") }
         guard case .available = SystemLanguageModel.default.availability else {
             throw YapsmithError(message: "Offline mode needs Apple Intelligence. Turn it on in System Settings › Apple Intelligence & Siri.")
         }
@@ -118,11 +126,16 @@ enum Rewriter {
             throw YapsmithError(message: "The AI address isn't valid.")
         }
         let json = try await send(authorized(url, key: key, timeout: 20), provider: provider)
-        let skip = ["embed", "tts", "image", "audio", "whisper", "guard", "moderation", "transcribe", "live", "vision", "safety"]
         let ids = ((json["data"] as? [[String: Any]]) ?? []).compactMap { ($0["id"] as? String)?.replacingOccurrences(of: "models/", with: "") }
-            .filter { id in !skip.contains { id.lowercased().contains($0) } }
+        return usable(ids, provider)
+    }
+
+    static func usable(_ ids: [String], _ provider: Provider) -> [String] {
+        let skip = ["embed", "tts", "image", "audio", "whisper", "guard", "moderation", "transcribe", "live", "vision", "safety"]
+        return ids.filter { id in !skip.contains { id.lowercased().contains($0) } }
             .filter { provider != .openRouter || $0.hasSuffix(":free") } // only the free ones
-        return ids.sorted(by: { better($0, than: $1, provider) })
+            .filter { provider != .openAI || $0.hasSuffix("-luna") } // cheap and good enough; not variants like -luna-healthcare
+            .sorted(by: { better($0, than: $1, provider) })
     }
 
     /// Preferred family first, stable releases before lite/preview ones, then the newest name.
@@ -156,11 +169,17 @@ enum Rewriter {
         let json = (object as? [String: Any]) ?? ((object as? [[String: Any]])?.first ?? [:])
         let detail = (json["error"] as? [String: Any])?["message"] as? String
         Log.add("\(provider.name) \(path) → \(status) in \(Int(Date().timeIntervalSince(start) * 1000)) ms\(detail.map { ": \($0)" } ?? "")")
+        guard 200..<300 ~= status, object != nil else { throw YapsmithError(message: problem(status, provider, detail: detail)) }
+        return json
+    }
+
+    /// What to tell the user when the provider refuses a request.
+    static func problem(_ status: Int, _ provider: Provider, detail: String?) -> String {
         switch status {
-        case 200..<300 where object != nil: return json
-        case 401, 403: throw YapsmithError(message: "\(provider.name) didn't accept the key. Check it in Settings › AI.")
-        case 429: throw YapsmithError(message: "Your free \(provider.name) limit is used up for now. Try again later, or switch provider in Settings › AI.")
-        default: throw YapsmithError(message: detail ?? "\(provider.name) sent an unexpected reply (\(status)).")
+        case 401, 403: "\(provider.name) didn't accept the key. Check it in Settings › AI."
+        case 429 where provider == .openAI: "Your OpenAI account is out of credit or at its limit. Check billing on platform.openai.com, or try again later."
+        case 429: "Your free \(provider.name) limit is used up for now. Try again later, or switch provider in Settings › AI."
+        default: detail ?? "\(provider.name) sent an unexpected reply (\(status))."
         }
     }
 }

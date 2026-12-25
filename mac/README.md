@@ -16,7 +16,9 @@ YAPSMITH_TEST_KEY=… .build/release/Yapsmith --live-test    # rewrites against 
 YAPSMITH_TEST_KEY=… .build/release/Yapsmith --voice-test   # dictation with macOS voices
 ```
 
-`YAPSMITH_TEST_PROVIDER` (`gemini`, `groq`, `openRouter`) and `YAPSMITH_TEST_MODEL` choose the service. Tests never touch the Keychain.
+`YAPSMITH_TEST_PROVIDER` (`gemini`, `groq`, `openRouter`, `openAI`) and `YAPSMITH_TEST_MODEL` choose the service. Tests never touch the Keychain.
+
+The app runs on macOS 14 and later. macOS 14 and 15 use Apple's older speech engine and have no on-device AI model; `Yapsmith.app/Contents/MacOS/Yapsmith --old-speech` does the same on a newer Mac (Dictation must be on in System Settings › Keyboard; your saved AI key isn't read). It isn't the same as running on macOS 14: check a release there too.
 
 To work in Xcode, open `Yapsmith.xcodeproj`: ⌘R runs the app with the debugger, ⌘U runs the tests. Open the project, not `Package.swift`: run from the package, the app has no bundle and crashes at launch. The project follows the folders on disk, so new files need no setup. Releases are still built by `build.sh` from the package.
 

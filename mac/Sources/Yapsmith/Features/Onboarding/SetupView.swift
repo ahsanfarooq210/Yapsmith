@@ -93,7 +93,7 @@ struct SetupView: View {
         case .fnKey: settings.dictationKey != .fn ? "fn can stay as it is. You can pick another key in Settings, under Shortcuts."
             : setup.isDone(.fnKey) ? "fn is yours for talking." : "Right now fn opens the emoji picker. Set it to do nothing, and it’s yours for talking."
         case .tryIt: heard ? "That works in every app: click where you want to type, \(settings.dictationHint) and talk."
-            : "\(settings.tapToTalk ? "Tap again" : "Let go") when you’re done. Say it in English, Urdu, or both at once."
+            : "\(settings.tapToTalk ? "Tap again" : "Let go") when you’re done.\(SpeechEngine.isOld ? " macOS’s own Dictation has to be on, in System Settings › Keyboard." : " Say it in English, Urdu, or both at once.")"
         case .aiKey, .done: "A free key removes “um”s, fixes take-backs and unlocks rewriting. It takes about a minute, and you can skip it."
         }
     }
@@ -104,9 +104,13 @@ struct SetupView: View {
         switch step {
         case .microphone:
             if setup.isDone(step) { next } else {
-                Button("Allow the microphone") {
+                Button(setup.needsSpeechAccess ? "Allow Speech Recognition" : "Allow the microphone") {
                     if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
-                        Task { _ = await AVCaptureDevice.requestAccess(for: .audio) } // the next check picks it up
+                        Task { // the next check picks it up
+                            if await AVCaptureDevice.requestAccess(for: .audio) { _ = await SpeechEngine.requestAccess() }
+                        }
+                    } else if setup.needsSpeechAccess, SpeechEngine.canAsk {
+                        Task { _ = await SpeechEngine.requestAccess() }
                     } else {
                         step.openSystemSettings()
                     }
@@ -148,7 +152,7 @@ struct SetupView: View {
         case .microphone:
             VStack(spacing: 18) {
                 WaveBars(heights: WaveBars.long, width: 3, spacing: 5, animated: true).frame(height: 114)
-                Text("macOS will ask. Choose \(Text("Allow").font(.app(14, .semibold)).foregroundStyle(UI.ink)).").font(.app(14)).foregroundStyle(UI.secondary)
+                Text("macOS will ask\(SpeechEngine.isOld ? ", for the microphone and for speech" : ""). Choose \(Text("Allow").font(.app(14, .semibold)).foregroundStyle(UI.ink)).").font(.app(14)).foregroundStyle(UI.secondary)
             }
             .frame(maxWidth: .infinity)
         case .accessibility:
@@ -214,7 +218,7 @@ struct SetupView: View {
                 SecureField("\(settings.provider.label) API key", text: $settings.apiKey, prompt: .placeholder("Paste your \(settings.provider.label) key"))
                     .font(.app(13.5)).fieldBox(height: 40)
                 if let page = settings.provider.keyPage {
-                    Link("Get a free key", destination: page).font(.app(13.5, .semibold)).foregroundStyle(UI.accentText)
+                    Link(settings.provider.keyLinkTitle, destination: page).font(.app(13.5, .semibold)).foregroundStyle(UI.accentText)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

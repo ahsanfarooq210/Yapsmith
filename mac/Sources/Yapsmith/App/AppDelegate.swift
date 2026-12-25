@@ -69,7 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         Hotkeys.apply()
         VoiceKeys.install()
         HUD.hide() // the resting dash, where the pill will appear
-        Task { try? await Dictation.shared.prepare() } // warm the speech model so the first fn press is instant
+        Task { _ = try? await Dictation.shared.prepare() } // warm the speech model so the first fn press is instant
 
         UNUserNotificationCenter.current().delegate = self
         Task { await watchForUpdates() }

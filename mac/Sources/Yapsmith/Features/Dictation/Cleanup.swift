@@ -84,7 +84,7 @@ enum Cleanup {
             }
         }
         let script = style?.script ?? .auto
-        if Settings.shared.voiceLocale.hasPrefix("en"), script == .auto || script == .english, SystemLanguageModel.default.isAvailable,
+        if #available(macOS 26, *), Rewriter.hasOnDeviceModel, Settings.shared.voiceLocale.hasPrefix("en"), script == .auto || script == .english, SystemLanguageModel.default.isAvailable,
            let output = try? await LanguageModelSession(instructions: prompt).respond(to: speech).content, let text = tidy(output, raw: raw) {
             return text
         }

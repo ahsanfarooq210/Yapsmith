@@ -62,7 +62,9 @@ final class Settings: ObservableObject {
 
     private init() {
         // Urdu + English by default: Apple's Urdu model hears English and mixed speech too; the English one mangles Urdu.
-        defaults.register(defaults: ["showVersions": true, "voiceLocale": "ur-IN", "boostQuietVoice": true, "cleanUpVoice": true, "showRestingBar": true])
+        // The older speech engine has no Urdu, and falling back from it could pick Hindi, so there it starts in English.
+        let language = SpeechEngine.isOld ? "en-US" : "ur-IN"
+        defaults.register(defaults: ["showVersions": true, "voiceLocale": language, "boostQuietVoice": true, "cleanUpVoice": true, "showRestingBar": true])
         // Groq is the fastest for dictation. Gemini was the default before, so a Gemini key saved then keeps Gemini.
         let provider = Provider(rawValue: defaults.string(forKey: "provider") ?? "")
             ?? (Keychain.read(Provider.gemini.rawValue).isEmpty ? .groq : .gemini)
@@ -70,12 +72,12 @@ final class Settings: ObservableObject {
         apiKey = Keychain.read(provider.rawValue)
         model = defaults.string(forKey: "model.\(provider.rawValue)") ?? ""
         customURL = defaults.string(forKey: "customURL") ?? ""
-        voiceLocale = defaults.string(forKey: "voiceLocale") ?? "ur-IN"
+        voiceLocale = defaults.string(forKey: "voiceLocale") ?? language
         micID = defaults.integer(forKey: "micID")
         boostQuietVoice = defaults.bool(forKey: "boostQuietVoice")
         cleanUpVoice = defaults.bool(forKey: "cleanUpVoice")
         cleanupLevel = CleanupLevel(rawValue: defaults.string(forKey: "cleanupLevel") ?? "") ?? .balanced
-        offlineMode = defaults.bool(forKey: "offlineMode")
+        offlineMode = Rewriter.hasOnDeviceModel && defaults.bool(forKey: "offlineMode")
         writeIn = defaults.string(forKey: "writeIn").flatMap(Script.init)
         showVersions = defaults.bool(forKey: "showVersions")
         devMode = defaults.bool(forKey: "devMode")

@@ -128,7 +128,7 @@ struct SettingsView: View {
                         Button { step.openSystemSettings() } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: "exclamationmark.circle").font(.system(size: 12, weight: .semibold))
-                                Text(step == .fnKey ? "fn opens emoji" : "\(step.name) is off")
+                                Text(step == .fnKey ? "fn opens emoji" : step == .microphone && setup.needsSpeechAccess ? "Speech Recognition is off" : "\(step.name) is off")
                             }
                             .font(.app(13, .semibold)).foregroundStyle(UI.warnText)
                             .padding(.horizontal, 12).frame(height: 28)
@@ -179,10 +179,12 @@ struct SettingsView: View {
     // MARK: AI
 
     @ViewBuilder private var ai: some View {
-        row("Work offline", settings.offlineMode
-            ? "Nothing leaves this Mac. Apple’s model does the work: slower, and best in English. The service below waits until you’re back online."
-            : "Uses Apple’s model on this Mac instead of a service.") {
-            Toggle("Work offline", isOn: $settings.offlineMode).toggleStyle(.app).labelsHidden()
+        if Rewriter.hasOnDeviceModel {
+            row("Work offline", settings.offlineMode
+                ? "Nothing leaves this Mac. Apple’s model does the work: slower, and best in English. The service below waits until you’re back online."
+                : "Uses Apple’s model on this Mac instead of a service.") {
+                Toggle("Work offline", isOn: $settings.offlineMode).toggleStyle(.app).labelsHidden()
+            }
         }
         row("Service", settings.provider.hint) {
             Segments(title: "Service", options: Provider.allCases.map { ($0, $0.label) }, selection: $settings.provider)
@@ -219,7 +221,7 @@ struct SettingsView: View {
 
     private var keyHelp: Text {
         let link = settings.provider.keyPage.map { page in
-            var link = AttributedString("Get a free key")
+            var link = AttributedString(settings.provider.keyLinkTitle)
             link.link = page
             link.swiftUI.font = .app(12.5, .semibold)
             link.swiftUI.foregroundColor = UI.accentText
