@@ -68,8 +68,17 @@ enum Rewriter {
         return Array(versions.prefix(count)) // models sometimes send more than asked
     }
 
-    /// One model call with the user's own key, straight to their provider.
-    static func complete(system: String, text: String, timeout: TimeInterval = 60) async throws -> String {
+    /// Connects to the provider ahead of a request, which then starts about 0.4 s sooner. Sends no key and no text.
+    static func connect() {
+        guard let url = URL(string: Settings.shared.provider.baseURL), url.host != nil else { return }
+        var request = URLRequest(url: url, timeoutInterval: 10)
+        request.httpMethod = "HEAD"
+        Task { [request] in _ = try? await URLSession.shared.data(for: request) }
+    }
+
+    /// One model call with the user's own key, straight to their provider. `thinks`: false for a job so simple that
+    /// thinking first only adds a wait, like dictation cleanup.
+    static func complete(system: String, text: String, timeout: TimeInterval = 60, thinks: Bool = true) async throws -> String {
         let settings = Settings.shared
         if settings.offlineMode { return try await onDevice(system: system, text: text) }
         guard settings.hasKey else { throw YapsmithError(message: "Add a free AI key in Settings › AI to use this.") }
@@ -80,7 +89,7 @@ enum Rewriter {
         var request = authorized(url, key: settings.apiKey, timeout: timeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: body(provider, model: model, system: system, text: text))
+        request.httpBody = try JSONSerialization.data(withJSONObject: body(provider, model: model, system: system, text: text, thinks: thinks))
         let json = try await send(request, provider: provider)
         let usage = json["usage"] as? [String: Any]
         Log.add("Model \(json["model"] ?? model), tokens in \(usage?["prompt_tokens"] ?? "?") out \(usage?["completion_tokens"] ?? "?")")
@@ -91,18 +100,30 @@ enum Rewriter {
         return output
     }
 
-    static func body(_ provider: Provider, model: String, system: String, text: String) -> [String: Any] {
+    static func body(_ provider: Provider, model: String, system: String, text: String, thinks: Bool = true) -> [String: Any] {
         var body: [String: Any] = ["messages": [["role": "system", "content": system], ["role": "user", "content": text]]]
         // OpenRouter's free models are flaky and each has its own daily cap; fall back to another free one.
         // Elsewhere the model stays exact.
         if provider == .openRouter, model.hasSuffix(":free") {
-            body["models"] = [model, model.contains("minimax") ? "google/gemma-4-31b-it:free" : "minimax/minimax-m3.1-flash:free"]
+            body["models"] = [model, model.contains("gemma-4-31b") ? "google/gemma-4-26b-a4b-it:free" : "google/gemma-4-31b-it:free"]
         } else {
             body["model"] = model
         }
-        // gpt-oss and Luna think before answering; low effort keeps short jobs like dictation cleanup fast.
-        if (provider == .groq && model.contains("gpt-oss")) || (provider == .openAI && model.contains("-luna")) { body["reasoning_effort"] = "low" }
+        body["reasoning_effort"] = effort(provider, model: model, thinks: thinks)
         return body
+    }
+
+    /// How much a model thinks before it answers; nil leaves it as it is. Without `thinks`, the least the model takes:
+    /// a value it doesn't know is refused with a 400, and gpt-oss, Gemini 3 and later always think.
+    /// OpenRouter's models each have their own rules, and Gemma, the usual one there, doesn't think unless asked.
+    static func effort(_ provider: Provider, model: String, thinks: Bool) -> String? {
+        switch provider {
+        case .openAI where model.contains("-luna"): thinks ? "low" : "none"
+        case .groq where model.contains("gpt-oss"): "low"
+        case .groq where model.contains("qwen3") && !thinks: "none"
+        case .gemini where model.hasPrefix("gemini-") && !thinks: model.contains("2.5-flash") ? "none" : "low"
+        default: nil
+        }
     }
 
     /// Apple's model comes with macOS 26; without it there's no Offline mode.

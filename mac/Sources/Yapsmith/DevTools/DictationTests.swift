@@ -34,20 +34,78 @@ extension AppDelegate {
         exit(0)
     }
 
-    /// Dev tool: `Yapsmith.app/Contents/MacOS/Yapsmith --tap-test` forces AVAudioEngine's tap exception (a second tap on the
-    /// same bus) and checks it comes back as an error while the app, and the pill's main-actor timer, keep running.
-    static func tapTest() async {
-        let engine = AVAudioEngine()
-        do {
-            let format = try await Dictation.shared.prepare()
-            try Dictation.tap(engine, to: format, boost: false, into: { _ in })
-            try Dictation.tap(engine, to: format, boost: false, into: { _ in })
-            print("FAIL: the second tap didn't raise")
-        } catch {
-            print("second tap: \(error.localizedDescription) [\((error as? Dictation.TapError)?.reason ?? "not a tap error")]")
+    /// Dev tool: `Yapsmith --mic-test [audio file]` listens for 6 s with the picked mic, the recognizer and the pill, and
+    /// prints the waveform, what was heard and how long each part took. With a file, its sound is heard instead of the
+    /// mic's. Needs only the Microphone permission, and types nothing.
+    static func micTest(_ audio: String?) async throws {
+        let format = try await Dictation.shared.prepare(), locale = Locale(identifier: Dictation.shared.listening)
+        try await Task.sleep(for: .seconds(2)) // what the app has between launch and the first dictation
+        var clock = Date()
+        let lap = { (what: String) in print(String(format: "%@: %.2fs", what, Date().timeIntervalSince(clock))); clock = Date() }
+        let recognizer = try SpeechEngine.make(locale: locale)
+        let hear: @Sendable (AVAudioPCMBuffer) -> Void = if audio == nil { recognizer.hear } else { { _ in } }
+        let mic = try Mic(format: format, boost: true, hear: hear) { print("mic lost") }
+        Meter.shared.reset()
+        HUD.listen(.handsFree, since: .now, app: "Notes", how: "As spoken")
+        await mic.start()
+        lap("\(mic.name) open")
+        try await recognizer.start(locale: locale, words: [])
+        lap("recognizer ready")
+        var bars: [Float] = []
+        if let audio {
+            try await play(audio, into: recognizer, format: format)
+        } else {
+            for _ in 0..<30 {
+                try await Task.sleep(for: .milliseconds(200))
+                bars.append(Meter.shared.levels[0])
+            }
+            print("bars: " + bars.map { String(format: "%.1f", $0) }.joined(separator: " "))
         }
-        try? await Task.sleep(for: .seconds(3)) // the pill's timer checks the main actor every 0.4 s: where it crashed
-        print("still running")
-        exit(0)
+        clock = Date()
+        await mic.stop()
+        recognizer.endAudio()
+        let text = try await recognizer.finish()
+        lap("mic gave sound: \(mic.heard), text after stopping")
+        print("heard: \(text)")
+    }
+
+    /// As fast as a mic, in pieces of the same size.
+    private static func play(_ audio: String, into recognizer: Recognizer, format: AVAudioFormat) async throws {
+        let file = try AVAudioFile(forReading: URL(fileURLWithPath: audio), commonFormat: format.commonFormat, interleaved: format.isInterleaved)
+        var next = ContinuousClock.now
+        while file.framePosition < file.length, let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 165) {
+            try file.read(into: buffer)
+            recognizer.hear(buffer)
+            next += .seconds(165 / format.sampleRate)
+            try await Task.sleep(until: next)
+        }
+    }
+
+    /// Dev tool: `Yapsmith --speed-test <16 kHz audio file> <locale>` dictates a file at speaking speed and prints how long the
+    /// text takes after the last word, then how long cleaning it all up at once takes. Uses YAPSMITH_TEST_KEY like `--voice-test`.
+    static func speedTest(_ audio: String, locale code: String) async throws {
+        if !useTestKey() { print("No YAPSMITH_TEST_KEY: nothing is sent to an AI") }
+        Settings.shared.voiceLocale = code
+        let format = try await Dictation.shared.prepare(), locale = Locale(identifier: Dictation.shared.listening)
+        let recognizer = try SpeechEngine.make(locale: locale), cleanup = LiveCleanup(app: "Notes", fieldText: nil)
+        if Cleanup.usesCloud {
+            Rewriter.connect()
+            recognizer.settled = cleanup.hear
+        }
+        try await recognizer.start(locale: locale, words: [])
+        try await play(audio, into: recognizer, format: format)
+        var clock = Date()
+        let lap = { (what: String) in print(String(format: "%@: %.2fs", what, Date().timeIntervalSince(clock))); clock = Date() }
+        recognizer.settled = nil
+        recognizer.endAudio()
+        let raw = try await recognizer.finish().trimmingCharacters(in: .whitespacesAndNewlines)
+        lap("speech finished")
+        let text = await cleanup.finish(raw)
+        lap("cleaned up")
+        print("heard: \(raw)\ntyped: \(text)")
+        clock = Date()
+        let whole = await Cleanup.run(raw, app: "Notes", fieldText: nil)
+        lap("all at once instead")
+        print("typed: \(whole)")
     }
 }

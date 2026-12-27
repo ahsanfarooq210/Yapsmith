@@ -20,7 +20,15 @@ final class Settings: ObservableObject {
     @Published var showRestingBar: Bool { didSet { defaults.set(showRestingBar, forKey: "showRestingBar") } }
     @Published var toneNotes: String { didSet { defaults.set(toneNotes, forKey: "toneNotes") } }
     @Published var voiceLocale: String { didSet { defaults.set(voiceLocale, forKey: "voiceLocale") } }
-    @Published var micID: Int { didSet { defaults.set(micID, forKey: "micID") } } // 0 = system default
+    /// The microphone the user picked, by the ID it keeps between connections. Empty: automatic.
+    @Published var micUID: String {
+        didSet {
+            defaults.set(micUID, forKey: "micUID")
+            if let mic = Microphones.all().first(where: { $0.uniqueID == micUID }) { defaults.set(mic.localizedName, forKey: "micName") }
+        }
+    }
+    /// What to call the picked microphone while it's away.
+    var micName: String { defaults.string(forKey: "micName") ?? "Microphone" }
     @Published var boostQuietVoice: Bool { didSet { defaults.set(boostQuietVoice, forKey: "boostQuietVoice") } }
     @Published var cleanUpVoice: Bool { didSet { defaults.set(cleanUpVoice, forKey: "cleanUpVoice") } }
     /// Nothing leaves the Mac: rewrites and cleanup use Apple's on-device model instead of the cloud key.
@@ -57,8 +65,9 @@ final class Settings: ObservableObject {
     /// What the palette, the title bar and the menu bar say is doing the AI work.
     var aiLabel: String { offlineMode ? "On this Mac · offline" : hasKey ? "\(provider.name) · \(activeModel)" : "No AI key" }
     var activeModel: String { model.isEmpty || Self.retired.contains(model) ? provider.fallbackModel : model }
-    /// Groq shut these down on 2026-08-16; a key tested before then may still have one saved.
-    private static let retired: Set = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
+    /// Groq shut its two down on 2026-08-16, and OpenRouter's free MiniMax was gone by 2026-12-27; a key tested before
+    /// then may still have one saved.
+    private static let retired: Set = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "minimax/minimax-m3.1-flash:free"]
 
     private init() {
         // Urdu + English by default: Apple's Urdu model hears English and mixed speech too; the English one mangles Urdu.
@@ -73,7 +82,7 @@ final class Settings: ObservableObject {
         model = defaults.string(forKey: "model.\(provider.rawValue)") ?? ""
         customURL = defaults.string(forKey: "customURL") ?? ""
         voiceLocale = defaults.string(forKey: "voiceLocale") ?? language
-        micID = defaults.integer(forKey: "micID")
+        micUID = defaults.string(forKey: "micUID") ?? ""
         boostQuietVoice = defaults.bool(forKey: "boostQuietVoice")
         cleanUpVoice = defaults.bool(forKey: "cleanUpVoice")
         cleanupLevel = CleanupLevel(rawValue: defaults.string(forKey: "cleanupLevel") ?? "") ?? .balanced

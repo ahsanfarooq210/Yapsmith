@@ -72,7 +72,7 @@ enum Provider: String, CaseIterable {
         switch self {
         case .gemini: "gemini-2.5-flash"
         case .groq: "openai/gpt-oss-120b"
-        case .openRouter: "minimax/minimax-m3.1-flash:free"
+        case .openRouter: "google/gemma-4-31b-it:free"
         case .openAI: "gpt-6-luna"
         case .custom: ""
         }
@@ -83,7 +83,7 @@ enum Provider: String, CaseIterable {
         switch self {
         case .gemini: ["flash"]
         case .groq: ["gpt-oss-120b", "gpt-oss-20b", "qwen"]
-        case .openRouter: ["minimax-m3.1-flash:free", "gemma-4-31b-it:free", "deepseek", ":free"]
+        case .openRouter: ["gemma-4-31b-it:free", "gemma-4-26b-a4b-it:free", "deepseek", ":free"]
         case .openAI, .custom: [] // OpenAI lists only Luna, newest first
         }
     }

@@ -1,6 +1,5 @@
 import AppKit
 import AVFoundation
-import ObjCCatch
 import Speech
 
 /// Hold fn to dictate, double-tap fn for hands-free, fn + ⌃ for a voice command. Speech stays on the Mac (see Recognizer).
@@ -14,12 +13,12 @@ final class Dictation {
     private(set) var isActive = false
     private var mode = Mode.dictate
     private var starting: Task<Void, Never>?
-    private var engine: AVAudioEngine?
+    private var mic: Mic?
     private var recognizer: Recognizer?
     private var selection: Task<String?, Never>?
     private var startedAt = Date()
     private var app = ""
-    private var fieldText: String?
+    private var cleanup: LiveCleanup?
 
     func start(_ mode: Mode) {
         guard !isActive else { return }
@@ -28,21 +27,31 @@ final class Dictation {
         starting = Task { await begin() }
     }
 
+    /// Keeps listening with no key held: only a tap, a click or Esc ends it.
+    var isHandsFree: Bool { isActive && (mode == .handsFree || Settings.shared.tapToTalk) }
+
     func stop() {
+        let released = Date()
         Task {
             await starting?.value
-            guard isActive, let recognizer else { return }
-            stopAudio()
-            Log.add("Stopped listening") // to "Heard" is the recognizer finishing; to "Typed" is cleanup and paste
+            guard isActive, let recognizer, let mic, let cleanup else { return }
             HUD.show("Writing…", .progress)
+            await stopAudio()
+            recognizer.settled = nil // what's left is cleaned in one go
+            Log.add("Stopped listening") // to "Heard" is the recognizer finishing; to "Typed" is cleanup and paste
             do {
+                guard mic.heard else { throw YapsmithError(message: "No sound from \(mic.name). Pick another in Settings › Listening.") }
                 let raw = try await recognizer.finish().trimmingCharacters(in: .whitespacesAndNewlines)
                 let seconds = Date().timeIntervalSince(startedAt)
                 let selected = await selection?.value
-                let (mode, app, fieldText) = (self.mode, self.app, self.fieldText)
+                // Cancelled while writing, or stopped twice (fn going down, then up): only one may type.
+                guard self.recognizer === recognizer else { return }
+                let (mode, app) = (self.mode, self.app)
+                self.cleanup = nil // it has work left, which teardown would cancel
                 teardown()
-                await finish(raw, mode: mode, app: app, fieldText: fieldText, selection: selected, seconds: seconds)
+                await finish(raw, mode: mode, app: app, cleanup: cleanup, selection: selected, seconds: seconds, released: released)
             } catch {
+                guard self.recognizer === recognizer else { return }
                 teardown()
                 HUD.show(error.localizedDescription, .error)
             }
@@ -52,11 +61,13 @@ final class Dictation {
     func cancel(quietly: Bool = false) {
         Task {
             await starting?.value
-            guard isActive else { return }
-            stopAudio()
-            await recognizer?.cancel()
-            teardown()
+            guard isActive, let recognizer else { return }
+            let mic = mic
+            teardown() // first, so a `stop` that's still writing types nothing
             if quietly { HUD.hide() } else { HUD.show("Cancelled", .info("xmark")) }
+            await mic?.stop()
+            recognizer.endAudio()
+            await recognizer.cancel()
         }
     }
 
@@ -74,17 +85,10 @@ final class Dictation {
             return HUD.show("Allow Yapsmith in Privacy & Security › Speech Recognition", .error)
         }
         app = Library.appName(NSWorkspace.shared.frontmostApplication?.localizedName)
-        FocusedField.wakeAccessibility() // now, so Electron apps have their text boxes ready when fn is released
-        fieldText = FocusedField.textBeforeCursor()
-        if mode == .command { selection = Task { await TextBridge.copySelection() } }
         do {
             try await startRecognizer()
-            startedAt = Date()
-            Log.add("Listening: \(mode), \(listening), in \(app)")
-            let outcome = Library.shared.outcome(in: app)
-            HUD.listen(mode, since: startedAt, app: app, how: AppStyle.summary(outcome.tone, outcome.script))
         } catch {
-            stopAudio()
+            await stopAudio()
             teardown()
             HUD.show(error.localizedDescription, .error)
         }
@@ -169,45 +173,49 @@ final class Dictation {
             throw YapsmithError(message: "Speech recognition isn't available on this Mac.")
         }
         readyFormats[code] = format
+        // Loads the model now and keeps it, so the first dictation doesn't wait for it.
+        Task { try? await SpeechAnalyzer(modules: [transcriber], options: AnalyzerRecognizer.options).prepareToAnalyze(in: format) }
         return format
     }
 
     private func startRecognizer() async throws {
+        let live = mode != .command && Cleanup.usesCloud
+        if live { Rewriter.connect() }
         let format = try await prepare()
-        // Mic first: audio waits in the recognizer while it starts, so the first words aren't cut off.
         let recognizer = try SpeechEngine.make(locale: Locale(identifier: listening))
-        let engine = AVAudioEngine()
-        let mic = Settings.shared.micID != 0 ? Settings.shared.micID : Microphones.automatic() ?? 0
-        if Settings.shared.micID == 0, mic != 0 { Log.add("Bluetooth mic is the default; listening with the Mac's built-in mic") }
-        // A picked mic that's gone (AirPods put away) must not be set: the input is left with no device, so no audio
-        // arrives and the dictation never finishes.
-        if mic != 0, Microphones.all().contains(where: { $0.id == mic }) {
-            do { try engine.inputNode.auAudioUnit.setDeviceID(AUAudioObjectID(mic)) } catch {
-                Log.add("Couldn't switch to the microphone picked in Settings: \(error.localizedDescription)")
-            }
-        } else if mic != 0 {
-            Log.add("The microphone picked in Settings (\(mic)) isn't connected; using the default")
-        }
-        do {
-            try Self.tap(engine, to: format, boost: Settings.shared.boostQuietVoice, into: recognizer.hear)
-        } catch let error as TapError {
-            // Bluetooth mics like AirPods switch format as they open; by now the switch is usually done.
-            Log.add("Microphone tap failed, trying again: \(error.reason)")
-            try await Task.sleep(for: .milliseconds(300))
-            try Self.tap(engine, to: format, boost: Settings.shared.boostQuietVoice, into: recognizer.hear)
-        }
-        engine.prepare()
-        try engine.start()
-        self.engine = engine
+        startedAt = Date()
+        let outcome = Library.shared.outcome(in: app)
+        Meter.shared.reset()
+        HUD.listen(mode, since: startedAt, app: app, how: AppStyle.summary(outcome.tone, outcome.script))
+        // Mic first: audio waits in the recognizer while it starts, so the first words aren't cut off.
         self.recognizer = recognizer
-        // A mic switching under the engine (AirPods going into call mode, a headset plugged in) stops it silently, so
-        // no more audio would arrive. Tap the new mic and carry on; if that fails, finish with what was heard.
-        deviceChange = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.resume(engine, format: format) }
-        }
-
+        try await openMic(format, into: recognizer)
+        Log.add("Listening: \(mode), \(listening), in \(app), with \(mic?.name ?? "?")")
+        if mode == .command { selection = Task { await TextBridge.copySelection() } }
+        FocusedField.wakeAccessibility() // now, so Electron apps have their text boxes ready when fn is released
+        let fieldText = FocusedField.textBeforeCursor()
+        let cleanup = LiveCleanup(app: app, fieldText: fieldText)
+        self.cleanup = cleanup
+        if live { recognizer.settled = cleanup.hear }
         let words = Library.shared.words + Self.contextWords(name: Settings.shared.name, fieldText: fieldText)
         try await recognizer.start(locale: Locale(identifier: listening), words: words)
+        Log.add("Recognizer ready")
+    }
+
+    private func openMic(_ format: AVAudioFormat, into recognizer: Recognizer) async throws {
+        // Unplugged while listening: carry on with the next mic. If there's none, finish with what was heard.
+        let mic = try Mic(format: format, boost: Settings.shared.boostQuietVoice, hear: recognizer.hear) { [weak self] in
+            Task {
+                guard let self, self.isActive, self.recognizer === recognizer else { return }
+                Log.add("The microphone went away while listening")
+                await self.mic?.stop()
+                guard self.mic?.heard == true else { return self.stop() } // or a mic that always fails would be reopened forever
+                do { try await self.openMic(format, into: recognizer) } catch { self.stop() }
+            }
+        }
+        mic.heard = self.mic?.heard ?? false // what the last one heard still counts
+        await mic.start()
+        self.mic = mic
     }
 
     /// Same recognizer as live dictation, fed from a file; used by `--voice-test`.
@@ -231,51 +239,6 @@ final class Dictation {
         return try await collect.value.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// The microphone refused the tap, usually because it changed format just then.
-    struct TapError: LocalizedError {
-        let reason: String
-        var errorDescription: String? { "The microphone changed. Try again." }
-    }
-
-    /// Runs on the audio thread, so it must not touch main-actor state.
-    nonisolated static func tap(_ engine: AVAudioEngine, to format: AVAudioFormat, boost: Bool,
-                                        into hear: @escaping @Sendable (AVAudioPCMBuffer) -> Void) throws {
-        let inputFormat = engine.inputNode.outputFormat(forBus: 0)
-        guard inputFormat.sampleRate > 0, let converter = AVAudioConverter(from: inputFormat, to: format) else {
-            throw YapsmithError(message: "No microphone found. Pick one in Settings › Listening.")
-        }
-        let block: AVAudioNodeTapBlock = { buffer, _ in
-            if boost, let channels = buffer.floatChannelData {
-                // Whisper mode: lift quiet speech so the recognizer hears it.
-                for channel in 0..<Int(buffer.format.channelCount) {
-                    for frame in 0..<Int(buffer.frameLength) { channels[channel][frame] = max(-1, min(1, channels[channel][frame] * 2.5)) }
-                }
-            }
-            let capacity = AVAudioFrameCount(Double(buffer.frameLength) * format.sampleRate / inputFormat.sampleRate) + 1
-            guard let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else { return }
-            var consumed = false
-            var error: NSError?
-            converter.convert(to: output, error: &error) { _, status in
-                if consumed { status.pointee = .noDataNow; return nil }
-                consumed = true
-                status.pointee = .haveData
-                return buffer
-            }
-            if error == nil, output.frameLength > 0 { hear(output) }
-            if let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 {
-                let count = Int(buffer.frameLength)
-                var sum: Float = 0
-                for frame in 0..<count { sum += samples[frame] * samples[frame] }
-                let level = (sum / Float(count)).squareRoot()
-                Task { @MainActor in Meter.shared.level = level }
-            }
-        }
-        // AVAudioEngine raises an Objective-C exception, not a Swift error, when the mic changes format under it.
-        if let failure = YapsmithCatch({ engine.inputNode.installTap(onBus: 0, bufferSize: 4096, format: inputFormat, block: block) }) {
-            throw TapError(reason: failure.localizedDescription)
-        }
-    }
-
     /// Names and terms already in the text box (capitalized, or with digits) plus the user's name, so the Mac's
     /// recognizer leans toward them too.
     nonisolated static func contextWords(name: String, fieldText: String?) -> [String] {
@@ -285,12 +248,13 @@ final class Dictation {
         return (name.split(separator: " ").map(String.init) + field).filter { seen.insert($0).inserted }.prefix(30).map { $0 }
     }
 
-    private func finish(_ raw: String, mode: Mode, app: String, fieldText: String?, selection: String?, seconds: Double) async {
+    private func finish(_ raw: String, mode: Mode, app: String, cleanup: LiveCleanup, selection: String?, seconds: Double, released: Date) async {
         Log.add(String(format: "Heard (%.1fs): %@", seconds, raw))
         guard !raw.isEmpty else { return HUD.show("Didn’t catch that. Try again.", .error) }
         switch mode {
         case .dictate, .handsFree:
-            let text = await Cleanup.withSnippets(raw, Library.shared.snippets) { await Cleanup.run($0, app: app, fieldText: fieldText) }
+            let text = await cleanup.finish(raw)
+            Log.add(String(format: "Ready %.2fs after you stopped", Date().timeIntervalSince(released)))
             guard FocusedField.canType else {
                 Log.add("No text box focused: offered to copy")
                 History.shared.add(action: "Dictation", app: app, original: raw, result: text, kind: "voice", seconds: seconds)
@@ -326,35 +290,17 @@ final class Dictation {
         return url.url
     }
 
-    private var deviceChange: NSObjectProtocol?
-
-    private func resume(_ engine: AVAudioEngine, format: AVAudioFormat) {
-        guard isActive, self.engine === engine, let recognizer else { return }
-        engine.inputNode.removeTap(onBus: 0)
-        do {
-            try Self.tap(engine, to: format, boost: Settings.shared.boostQuietVoice, into: recognizer.hear)
-            engine.prepare()
-            try engine.start()
-            Log.add("The microphone changed while listening; listening again")
-        } catch {
-            Log.add("The microphone changed while listening and couldn't be reopened: \(error.localizedDescription)")
-            stop()
-        }
-    }
-
-    private func stopAudio() {
-        Meter.shared.level = 0
-        engine?.stop()
-        engine?.inputNode.removeTap(onBus: 0)
+    private func stopAudio() async {
+        await mic?.stop()
         recognizer?.endAudio()
     }
 
     private func teardown() {
-        if let deviceChange { NotificationCenter.default.removeObserver(deviceChange) }
-        deviceChange = nil
-        engine = nil
+        mic = nil
         recognizer = nil
         selection = nil
+        cleanup?.cancel()
+        cleanup = nil
         isActive = false
     }
 }

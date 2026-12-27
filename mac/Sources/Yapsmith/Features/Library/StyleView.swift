@@ -6,8 +6,8 @@ struct StyleView: View {
     @ObservedObject var history: History
     @ObservedObject var settings: Settings
     @ObservedObject var nav: Navigation
+    @ObservedObject private var installed = InstalledApps.shared // the list's icons come with it
     @State private var adding = false
-    @State private var newApp = ""
 
     var body: some View {
         SplitPage {
@@ -63,43 +63,13 @@ struct StyleView: View {
     }
 
     private var addCard: some View {
-        let used = history.apps.filter { library.style(for: $0.name) == nil && !["Unknown app", "Yapsmith", "Finder"].contains($0.name) }.prefix(6)
-        return VStack(alignment: .leading, spacing: 2) {
-            if !used.isEmpty {
-                Text("Apps you’ve talked in").font(.app(12.5)).foregroundStyle(UI.secondary).padding(.horizontal, 8).padding(.bottom, 4)
-                ForEach(used, id: \.name) { app in
-                    Button { add(app.name) } label: {
-                        HStack(spacing: 10) {
-                            AppIcon(name: app.name, size: 20)
-                            Text(app.name).font(.app(13.5, .medium, for: app.name)).lineLimit(1)
-                            Spacer()
-                            Text(times(app.count)).font(.app(12)).foregroundStyle(UI.secondary)
-                        }
-                        .padding(.horizontal, 8).frame(height: 34).contentShape(Rectangle())
-                    }
-                    .buttonStyle(MenuRowStyle())
-                    .accessibilityLabel("Add \(app.name)")
-                }
-                Spacer().frame(height: 6)
-            }
-            HStack(spacing: 6) {
-                TextField("App name", text: $newApp, prompt: .placeholder(used.isEmpty ? "Type an app’s name" : "Or type an app’s name"))
-                    .font(.app(13.5, for: newApp)).onSubmit { add(newApp) }.fieldBox()
-                Button("Add") { add(newApp) }.buttonStyle(.outlined).disabled(newApp.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
+        AppPicker(installed: .shared, library: library, used: history.apps.map(\.name)) { app in
+            let style = library.style(for: app.name) ?? AppStyle(app: app.name, tone: .asSpoken, script: .auto)
+            if library.style(for: app.name) == nil { library.styles.append(style) }
+            nav.styledApp = style.id
+            adding = false
         }
-        .padding(10).frame(width: 280)
-        .foregroundStyle(UI.ink).presentationBackground(UI.surface)
-    }
-
-    private func add(_ name: String) {
-        let name = name.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty else { return }
-        let style = library.style(for: name) ?? AppStyle(app: name, tone: .asSpoken, script: .auto)
-        if library.style(for: name) == nil { library.styles.append(style) }
-        nav.styledApp = style.id
-        newApp = ""
-        adding = false
+        .presentationBackground(UI.surface)
     }
 
     private func times(_ count: Int) -> String { count == 1 ? "once" : "\(count) times" }

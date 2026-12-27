@@ -24,7 +24,7 @@ enum CleanupLevel: String, Codable, CaseIterable {
     var detail: String {
         switch self {
         case .light: "Your words as you said them, minus fillers and stutters."
-        case .balanced: "Cleans up fillers, take-backs like “scratch that” and spoken lists."
+        case .balanced: "Cleans up fillers and take-backs like “scratch that”, and lays out lists and paragraphs."
         case .polished: "Cleans everything up and smooths the grammar so it reads well."
         }
     }

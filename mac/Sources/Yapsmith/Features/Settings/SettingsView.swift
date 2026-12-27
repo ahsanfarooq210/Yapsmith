@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import SwiftUI
 
 /// The Settings pages, in the order they appear.
@@ -24,7 +25,7 @@ struct SettingsView: View {
     @State private var test: KeyTest?
     @State private var models: [String] = []
     @State private var typingModel = false
-    @State private var microphones = Microphones.all()
+    @State private var microphones = Microphones.choices()
     @State private var loginOn = LoginItem.isOn
     @State private var loginError: String?
 
@@ -264,13 +265,15 @@ struct SettingsView: View {
 
     @ViewBuilder private var listening: some View {
         row("I speak", settings.voiceLocale == "ur-IN" ? "Understands both, even mixed in one sentence." : nil) { LanguageMenu(selection: $settings.voiceLocale) }
-        row("Microphone", settings.micID == 0 ? "With AirPods in, uses the Mac’s own mic so they keep full sound quality." : nil) {
-            ChoiceMenu(title: "Microphone", current: microphones.first { $0.id == settings.micID }?.name ?? "Automatic", selection: $settings.micID) {
-                Text("Automatic").tag(0)
-                ForEach(microphones, id: \.id) { Text($0.name).tag($0.id) }
+        row("Microphone", micHint) {
+            ChoiceMenu(title: "Microphone", current: microphones.first { $0.uid == settings.micUID }?.name ?? "Automatic", selection: $settings.micUID) {
+                ForEach(microphones, id: \.uid) { Text($0.name).tag($0.uid) }
             }
         }
-        .onAppear { microphones = Microphones.all() }
+        .onAppear { microphones = Microphones.choices() }
+        .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasConnectedNotification)
+            .merge(with: NotificationCenter.default.publisher(for: AVCaptureDevice.wasDisconnectedNotification))
+            .receive(on: RunLoop.main)) { _ in microphones = Microphones.choices() }
         row("Whisper mode", "Boosts a quiet voice, for open offices.") {
             Toggle("Whisper mode", isOn: $settings.boostQuietVoice).toggleStyle(.app).labelsHidden()
         }
@@ -282,6 +285,12 @@ struct SettingsView: View {
         .padding(.horizontal, 14).padding(.vertical, 12)
         .background(RoundedRectangle(cornerRadius: 10).fill(UI.canvas))
         .padding(.leading, 170).padding(.top, 6)
+    }
+
+    private var micHint: String {
+        guard !settings.micUID.isEmpty else { return "With Bluetooth earphones in, uses the Mac’s own mic so they keep full sound quality." }
+        guard let mic = Microphones.all().first(where: { $0.uniqueID == settings.micUID }) else { return "Until it’s back, the automatic one is used." }
+        return Microphones.isBluetooth(mic) ? "Wait a second before you talk: Bluetooth mics start late. What you hear drops to call quality meanwhile." : "Used whenever it’s connected."
     }
 
     // MARK: Shortcuts

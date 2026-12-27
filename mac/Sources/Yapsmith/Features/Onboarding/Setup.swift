@@ -64,8 +64,9 @@ final class Setup: ObservableObject {
         set { UserDefaults.app.set(newValue, forKey: "setupFinished") }
     }
 
-    /// System Settings › Keyboard › "Press 🌐 key to": 0 is Do Nothing. Newer macOS keeps it elsewhere, so the user can also tick it off.
-    static var fnIsFree: Bool { UserDefaults(suiteName: "com.apple.HIToolbox")?.object(forKey: "AppleFnUsageType") as? Int == 0 }
+    /// Yapsmith keeps fn from macOS once Accessibility is on. Without that, it's System Settings › Keyboard › "Press 🌐 key to":
+    /// 0 is Do Nothing. Newer macOS keeps it elsewhere, so the user can also tick it off.
+    static var fnIsFree: Bool { VoiceKeys.ownsFn || UserDefaults(suiteName: "com.apple.HIToolbox")?.object(forKey: "AppleFnUsageType") as? Int == 0 }
 
     /// The microphone is on, but the older speech engine (macOS 14 and 15) also needs its own permission.
     var needsSpeechAccess: Bool { micAllowed && !speechAllowed }
@@ -94,6 +95,7 @@ final class Setup: ObservableObject {
             let trusted = TextBridge.isTrusted(prompt: false)
             let micAllowed = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
             let speechAllowed = SpeechEngine.hasAccess
+            if trusted { VoiceKeys.captureFn() }
             let fnFree = Self.fnIsFree
             if self.trusted != trusted { self.trusted = trusted }
             if self.micAllowed != micAllowed { self.micAllowed = micAllowed }

@@ -35,11 +35,6 @@
 			path = Sources/Yapsmith;
 			sourceTree = "<group>";
 		};
-		594150530000000000000011 /* Sources/ObjCCatch */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			path = Sources/ObjCCatch;
-			sourceTree = "<group>";
-		};
 		594150530000000000000012 /* Tests/YapsmithTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = Tests/YapsmithTests;
@@ -69,7 +64,6 @@
 			isa = PBXGroup;
 			children = (
 				594150530000000000000010 /* Sources/Yapsmith */,
-				594150530000000000000011 /* Sources/ObjCCatch */,
 				594150530000000000000012 /* Tests/YapsmithTests */,
 				594150530000000000000013 /* AppIcon.icns */,
 				594150530000000000000014 /* Info.plist */,
@@ -105,7 +99,6 @@
 			);
 			fileSystemSynchronizedGroups = (
 				594150530000000000000010 /* Sources/Yapsmith */,
-				594150530000000000000011 /* Sources/ObjCCatch */,
 			);
 			name = Yapsmith;
 			productName = Yapsmith;
@@ -303,10 +296,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				DEAD_CODE_STRIPPING = YES;
-				HEADER_SEARCH_PATHS = "$(SRCROOT)/Sources/ObjCCatch/include";
 				INFOPLIST_FILE = Info.plist;
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.ahsanfarooq210.yapsmith;
-				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/Sources/ObjCCatch/include";
 			};
 			name = Debug;
 		};
@@ -314,10 +305,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				DEAD_CODE_STRIPPING = YES;
-				HEADER_SEARCH_PATHS = "$(SRCROOT)/Sources/ObjCCatch/include";
 				INFOPLIST_FILE = Info.plist;
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.ahsanfarooq210.yapsmith;
-				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/Sources/ObjCCatch/include";
 			};
 			name = Release;
 		};
@@ -328,7 +317,6 @@
 				DEAD_CODE_STRIPPING = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.ahsanfarooq210.yapsmith.tests;
-				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/Sources/ObjCCatch/include";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Yapsmith.app/Contents/MacOS/Yapsmith";
 			};
 			name = Debug;
@@ -340,7 +328,6 @@
 				DEAD_CODE_STRIPPING = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.ahsanfarooq210.yapsmith.tests;
-				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/Sources/ObjCCatch/include";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Yapsmith.app/Contents/MacOS/Yapsmith";
 			};
 			name = Release;

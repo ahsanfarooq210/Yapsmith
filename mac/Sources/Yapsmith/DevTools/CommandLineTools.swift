@@ -42,6 +42,7 @@ enum CommandLineTools {
                 _ = NSApplication.shared
                 let states: [(String, () -> Void)] = [
                     ("rest", { HUD.hide() }),
+                    ("options", { HUD.showOptions() }),
                     ("listening", { HUD.listen(.dictate, since: .now, app: "Slack", how: "Casual, Roman Urdu") }),
                     ("hands-free", { HUD.listen(.handsFree, since: .now, app: "Slack", how: "Casual") }),
                     ("command", { HUD.listen(.command, since: .now, app: "Slack", how: "") }),
@@ -60,6 +61,25 @@ enum CommandLineTools {
                 HUD.hide()
             }
             exit(0)
+        }
+
+        if let index = CommandLine.arguments.firstIndex(of: "--mic-test") {
+            let audio = CommandLine.arguments.dropFirst(index + 1).first.flatMap { $0.hasPrefix("-") ? nil : $0 }
+            Task { @MainActor in
+                do { try await AppDelegate.micTest(audio) } catch { print("FAIL: \(error.localizedDescription)") }
+                exit(0)
+            }
+            MainActor.assumeIsolated { NSApplication.shared.run() }
+        }
+
+        if let index = CommandLine.arguments.firstIndex(of: "--speed-test"), index + 2 < CommandLine.arguments.count {
+            Task { @MainActor in
+                do { try await AppDelegate.speedTest(CommandLine.arguments[index + 1], locale: CommandLine.arguments[index + 2]) } catch {
+                    print("FAIL: \(error.localizedDescription)")
+                }
+                exit(0)
+            }
+            RunLoop.main.run()
         }
 
         if CommandLine.arguments.contains("--voice-test") {

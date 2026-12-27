@@ -17,11 +17,15 @@ enum HUD {
         panel.hasShadow = true
         // ponytail: polls every 400 ms like Wispr does; a global mouse-moved monitor would skip the idle wakeups.
         // Default run loop mode, so it pauses while the user drags the pill.
-        Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { _ in MainActor.assumeIsolated { follow() } }
+        Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { _ in MainActor.assumeIsolated { follow(); hover() } }
         return panel
     }()
     private static var hideTask: Task<Void, Never>?
-    private static var resting = false // showing the dash, which a drop redraws for its new edge
+    /// Not busy with a dictation or a message: the dash, or the options it opens into under the mouse.
+    private enum Idle { case dash, options }
+    private static var idle: Idle?
+    private static var resting = PillButtons()
+    private static var dismissed = false
 
     /// The edge the user dragged the pill to.
     private static var edge: Edge {
@@ -61,20 +65,80 @@ enum HUD {
     static func hide() {
         guard Settings.shared.showRestingBar else {
             hideTask?.cancel()
+            idle = nil
             panel.orderOut(nil)
             return
         }
-        present(.rest, hideAfter: nil)
+        switch idle {
+        case .dash: break
+        case .options: grow(false)
+        case nil:
+            resting = PillButtons()
+            place(DragView(NSHostingView(rootView: IdlePill(edge: edge, buttons: resting)), size: IdlePill.dash(edge), buttons: resting), hideAfter: nil, idle: .dash)
+        }
+    }
+
+    /// Back to the dash though the mouse is still on it: an option was picked.
+    static func dismiss() {
+        dismissed = true
+        hide()
     }
 
     private static func present(_ content: Pill.Content, hideAfter seconds: Double?, onClick: (() -> Void)? = nil) {
-        let resting = if case .rest = content { true } else { false }
-        place(DragView(NSHostingView(rootView: Pill(content: content, edge: edge, meter: .shared)), onClick: onClick), hideAfter: seconds, resting: resting)
+        let buttons = PillButtons()
+        place(DragView(NSHostingView(rootView: Pill(content: content, meter: .shared, buttons: buttons)), buttons: buttons, onClick: onClick), hideAfter: seconds)
     }
 
-    private static func place(_ view: DragView, hideAfter seconds: Double?, resting: Bool = false) {
+    /// Grows the resting dash into its options while the mouse is on it, and shrinks it once it leaves. Also run by
+    /// the timer: macOS doesn't say so when the pill changes under a mouse that isn't moving.
+    private static func hover() {
+        guard let idle, panel.isVisible else { return }
+        let inside = panel.frame.contains(NSEvent.mouseLocation)
+        if !inside { dismissed = false }
+        if idle == .dash, inside, !dismissed { grow(true) } else if idle == .options, !inside { hide() }
+    }
+
+    /// The same pill, bigger or smaller: its window makes room first, or closes in after.
+    private static func grow(_ open: Bool) {
         hideTask?.cancel()
-        self.resting = resting
+        idle = open ? .options : .dash
+        panel.hasShadow = false // macOS draws it once, for the shape at that moment
+        if open {
+            let measure = PillButtons()
+            measure.micName = Microphones.current()?.localizedName ?? "No microphone"
+            resting.micName = measure.micName
+            resting.openSize = NSHostingView(rootView: Options(buttons: measure)).fittingSize
+            resize(to: resting.openSize)
+            // Settled in the bigger window first, or it would grow out of the window's corner.
+            panel.contentView?.layoutSubtreeIfNeeded()
+        }
+        let seconds = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.26
+        withAnimation(seconds == 0 ? nil : .snappy(duration: seconds)) { resting.isOpen = open }
+        hideTask = Task {
+            try? await Task.sleep(for: .seconds(seconds + 0.04))
+            guard !Task.isCancelled else { return }
+            if !open { resize(to: IdlePill.dash(edge)) }
+            panel.hasShadow = true
+            panel.invalidateShadow()
+        }
+    }
+
+    private static func resize(to content: CGSize) {
+        guard let screen = mouseScreen else { return }
+        panel.setFrame(edge.frame(DragView.room(for: content), in: dockArea(screen)), display: true)
+    }
+
+    /// The microphones, in a menu over the pill.
+    static func pickMic() {
+        let menu = MicMenu()
+        menu.popUp(positioning: nil, at: NSPoint(x: NSEvent.mouseLocation.x - menu.size.width / 2, y: panel.frame.maxY + menu.size.height), in: nil)
+        if idle == .options { grow(true) } // with the new one's name
+    }
+
+    private static func place(_ view: DragView, hideAfter seconds: Double?, idle: Idle? = nil) {
+        hideTask?.cancel()
+        self.idle = idle
+        panel.hasShadow = true
         let size = view.frame.size // before it becomes the content view, which resizes it to the panel's old size
         panel.contentView = view
         if let screen = mouseScreen { panel.setFrame(edge.frame(size, in: dockArea(screen)), display: true) }
@@ -85,6 +149,9 @@ enum HUD {
             if !Task.isCancelled { hide() }
         }
     }
+
+    /// For `--pill-test`: the options without a mouse.
+    static func showOptions() { hide(); grow(true) }
 
     /// The pill's frame while it's on screen; for `--pill-test`.
     static var shownFrame: NSRect? { panel.isVisible ? panel.frame : nil }
@@ -117,17 +184,17 @@ enum HUD {
         panel.setFrame(target, display: true, animate: glide)
     }
 
-    /// Drags the pill over Wispr's drop zones, then docks it at the lit one. Under 5 pt of movement is a click.
-    private static func drag() {
+    /// Drags the pill over Wispr's drop zones, then docks it at the lit one. False when it was a click: under 5 pt of movement.
+    private static func drag() -> Bool {
         let start = NSEvent.mouseLocation, origin = panel.frame.origin
         var overlay: NSHostingView<DropZones>? // on the mouse's screen, from the first real move
-        let wasResting = resting
+        let wasIdle = idle != nil
         panel.trackEvents(matching: [.leftMouseDragged, .leftMouseUp], timeout: .infinity, mode: .eventTracking) { event, stop in
             guard event?.type == .leftMouseDragged else { stop.pointee = true; return }
             let mouse = NSEvent.mouseLocation
             guard overlay != nil || hypot(mouse.x - start.x, mouse.y - start.y) > 5, let screen = mouseScreen else { return }
-            if overlay == nil, wasResting { present(.message("Drop at an edge", .info("pin")), hideAfter: nil) } // the dash is too small to follow
-            let grabbed = wasResting ? NSPoint(x: start.x - panel.frame.width / 2, y: start.y - panel.frame.height / 2) : origin
+            if overlay == nil, wasIdle { present(.message("Drop at an edge", .info("pin")), hideAfter: nil) } // the dash is too small to follow, the options too big
+            let grabbed = wasIdle ? NSPoint(x: start.x - panel.frame.width / 2, y: start.y - panel.frame.height / 2) : origin
             panel.setFrameOrigin(NSPoint(x: grabbed.x + mouse.x - start.x, y: grabbed.y + mouse.y - start.y))
             if overlay?.rootView.screen != screen.frame { // first move, or onto another screen
                 overlay?.window?.orderOut(nil)
@@ -135,7 +202,7 @@ enum HUD {
             }
             if let zones = overlay { zones.rootView.nearest = Edge.nearest(to: mouse, in: zones.rootView.area) }
         }
-        guard let zones = overlay else { return }
+        guard let zones = overlay else { return false }
         edge = zones.rootView.nearest
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.2
@@ -145,7 +212,8 @@ enum HUD {
         }
         // Blocks until it lands, so a still-running animation can't undo the redraw below.
         panel.setFrame(edge.frame(panel.frame.size, in: zones.rootView.area), display: true, animate: true)
-        if wasResting || resting { hide() } // back to the dash, upright or flat for its new edge
+        if wasIdle || idle != nil { hide() } // back to the dash, upright or flat for its new edge
+        return true
     }
 
     /// Dims `screen` under the dragged pill and shows the three drop zones on it. AppKit keeps the window alive
@@ -170,21 +238,42 @@ enum HUD {
         return panel
     }
 
-    /// Covers the pill so every click drags it to an edge, or runs `onClick`; SwiftUI's own views would swallow the
-    /// click. It reaches 6 pt past its content, Wispr's hot area, so the pill is easy to grab. `Edge.frame` counts on it.
+    /// Covers the pill so it can be dragged to an edge from anywhere, its buttons included; SwiftUI's own views would
+    /// swallow the click. A click presses the button under it, or runs `onClick` anywhere. It reaches 6 pt past its
+    /// content, Wispr's hot area, so the pill is easy to grab. `Edge.frame` counts on it.
     private final class DragView: NSView {
+        private let content: NSView
+        private let buttons: PillButtons?
         private let onClick: (() -> Void)?
-        init(_ content: NSView, onClick: (() -> Void)? = nil) {
-            self.onClick = onClick
-            let size = content.fittingSize
-            super.init(frame: NSRect(x: 0, y: 0, width: size.width + 12, height: size.height + 12))
+        /// The view's size for content of `size`.
+        static func room(for size: CGSize) -> CGSize { CGSize(width: size.width + 12, height: size.height + 12) }
+
+        init(_ content: NSView, size: CGSize? = nil, buttons: PillButtons? = nil, onClick: (() -> Void)? = nil) {
+            (self.content, self.buttons, self.onClick) = (content, buttons, onClick)
+            super.init(frame: NSRect(origin: .zero, size: Self.room(for: size ?? content.fittingSize)))
             content.frame = bounds.insetBy(dx: 6, dy: 6)
             content.autoresizingMask = [.width, .height]
             addSubview(content)
+            // .activeAlways: the pill is never the active app's window.
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: self))
         }
         required init?(coder: NSCoder) { nil }
         override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(point) ? self : nil }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-        override func mouseDown(with event: NSEvent) { if let onClick { onClick() } else { HUD.drag() } }
+        override func mouseDown(with event: NSEvent) {
+            if let onClick { return onClick() }
+            let pressed = button(at: event)
+            if !HUD.drag(), let pressed { buttons?.actions[pressed]?() }
+        }
+        override func mouseEntered(with event: NSEvent) { HUD.hover() }
+        override func mouseMoved(with event: NSEvent) {
+            let under = button(at: event)
+            if buttons?.hovered != under { buttons?.hovered = under }
+        }
+        override func mouseExited(with event: NSEvent) {
+            buttons?.hovered = nil
+            HUD.hover()
+        }
+        private func button(at event: NSEvent) -> String? { HUD.idle == .dash ? nil : buttons?.at(content.convert(event.locationInWindow, from: nil)) }
     }
 }

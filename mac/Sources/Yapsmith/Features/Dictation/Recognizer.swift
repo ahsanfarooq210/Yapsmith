@@ -9,6 +9,8 @@ protocol Recognizer: AnyObject {
     /// Takes audio in the format `Dictation.prepare` returned. Works before `start` has finished, so the first words
     /// aren't cut off, and is called on the audio thread.
     nonisolated var hear: @Sendable (AVAudioPCMBuffer) -> Void { get }
+    /// Told everything heard so far, each time more of it is final. The older engine can still change all of it, so it never calls this.
+    var settled: ((String) -> Void)? { get set }
     func start(locale: Locale, words: [String]) async throws
     func endAudio()
     /// Everything heard, once the engine is through the audio.
@@ -57,7 +59,11 @@ final class AnalyzerRecognizer: Recognizer {
     private let stream: AsyncStream<AnalyzerInput>
     private let input: AsyncStream<AnalyzerInput>.Continuation
     private var analyzer: SpeechAnalyzer?
-    private var transcript: Task<String, Error>?
+    private var text = "", failure: Error?, done = false
+    var settled: ((String) -> Void)?
+    private var lastNews = Date()
+    /// Keeps the speech model loaded between dictations.
+    static let options = SpeechAnalyzer.Options(priority: .userInitiated, modelRetention: .processLifetime)
     nonisolated let hear: @Sendable (AVAudioPCMBuffer) -> Void
 
     init() {
@@ -68,16 +74,21 @@ final class AnalyzerRecognizer: Recognizer {
 
     func start(locale: Locale, words: [String]) async throws {
         let transcriber = SpeechTranscriber(locale: locale, preset: .transcription)
-        let analyzer = SpeechAnalyzer(modules: [transcriber])
+        let analyzer = SpeechAnalyzer(modules: [transcriber], options: Self.options)
         if !words.isEmpty {
             let context = AnalysisContext()
             context.contextualStrings[.general] = words
             try await analyzer.setContext(context)
         }
-        transcript = Task {
-            var text = ""
-            for try await result in transcriber.results { text += String(result.text.characters) }
-            return text
+        Task { @MainActor in
+            do {
+                for try await result in transcriber.results {
+                    text += String(result.text.characters)
+                    lastNews = Date()
+                    settled?(text)
+                }
+            } catch { failure = error }
+            done = true
         }
         try await analyzer.start(inputSequence: stream)
         self.analyzer = analyzer
@@ -86,8 +97,17 @@ final class AnalyzerRecognizer: Recognizer {
     func endAudio() { input.finish() }
 
     func finish() async throws -> String {
-        try await analyzer?.finalizeAndFinishThroughEndOfInput()
-        return try await transcript?.value ?? ""
+        lastNews = Date()
+        let analyzer = analyzer
+        Task { do { try await analyzer?.finalizeAndFinishThroughEndOfInput() } catch { Log.add("Speech engine: \(error.localizedDescription)") } }
+        // The results can fail to end; what was heard until then beats "Writing…" staying up forever.
+        while !done, Date().timeIntervalSince(lastNews) < 10 { try await Task.sleep(for: .milliseconds(20)) }
+        if !done {
+            Log.add("The speech engine never finished; using what it had")
+            Task { await analyzer?.cancelAndFinishNow() }
+        }
+        if let failure, text.isEmpty { throw failure }
+        return text
     }
 
     func cancel() async { await analyzer?.cancelAndFinishNow() }
@@ -102,6 +122,7 @@ final class OldRecognizer: Recognizer {
     private var task: SFSpeechRecognitionTask?
     private var words: [String] = []
     private var text = SpokenText()
+    var settled: ((String) -> Void)?
     private var audioEnded = false, done = false
     private var failure: Error?
     private var quickStops = 0 // in a row

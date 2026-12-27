@@ -178,14 +178,16 @@ struct SetupView: View {
                     ForEach(["⌃", "⌥", "⌘"], id: \.self) { keyPicture($0, lit: false) }
                 }
                 .accessibilityHidden(true)
-                HStack {
-                    Text("Press \(Image(systemName: "globe")) key to")
-                    Spacer()
-                    HStack(spacing: 8) { Text("Do Nothing").font(.app(14, .semibold)); Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)) }
-                        .padding(.horizontal, 12).frame(height: 32)
-                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(UI.field))
+                if !setup.isDone(.fnKey) {
+                    HStack {
+                        Text("Press \(Image(systemName: "globe")) key to")
+                        Spacer()
+                        HStack(spacing: 8) { Text("Do Nothing").font(.app(14, .semibold)); Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)) }
+                            .padding(.horizontal, 12).frame(height: 32)
+                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(UI.field))
+                    }
+                    .font(.app(14))
                 }
-                .font(.app(14))
             }
         case .tryIt:
             VStack(alignment: .leading, spacing: 12) {

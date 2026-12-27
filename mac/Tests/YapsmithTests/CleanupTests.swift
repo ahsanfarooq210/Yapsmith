@@ -21,6 +21,10 @@ struct CleanupTests {
         #expect(Cleanup.needsAI("کل ملتے ہیں", style: whatsapp, locale: "ur-IN"), "Urdu script needs Roman Urdu")
     }
 
+    @Test("Speech written with numerals still counts as a list") func numeralLists() {
+        #expect(Cleanup.needsAI("1st update the deck 2nd email Ahmed", style: nil, locale: "en-US"))
+    }
+
     @Test("Longer dictations may wait longer") func longerDictationsMayWaitLonger() {
         #expect(Cleanup.deadline(words: 50) == 2.75 && Cleanup.deadline(words: 200) == 5, "longer dictations may wait longer")
     }
@@ -29,6 +33,26 @@ struct CleanupTests {
         let light = Cleanup.instructions(app: "Notes", style: nil, words: [], fieldText: nil, level: .light)
         #expect(!light.contains("takes back") && light.contains("Never summarize"), "light keeps every word")
         #expect(Cleanup.instructions(app: "Notes", style: nil, words: [], fieldText: nil).contains("takes back"), "balanced fixes take-backs")
+    }
+
+    @Test("The AI lays the text out, except at the light level") func layout() {
+        let prompt = { (level: CleanupLevel, continues: Bool) in
+            Cleanup.instructions(app: "Notes", style: nil, words: [], fieldText: "Before.", level: level, continues: continues)
+        }
+        #expect(prompt(.balanced, false).contains("Lay the text out") && prompt(.polished, false).contains("Lay the text out"))
+        #expect(!prompt(.light, true).contains("Lay the text out") && !prompt(.light, true).contains("¶"), "light keeps the words as said")
+        #expect(prompt(.balanced, true).contains("¶") && !prompt(.balanced, false).contains("¶"), "only later pieces")
+    }
+
+    @Test("List numbers aren't invented words") func listNumbers() {
+        let raw = "one call Ali two call Sara three call Omar four call Zara five call Hina six call Bilal"
+        let list = "1. Call Ali now\n2. Call Sara now\n3. Call Omar now\n4. Call Zara\n5. Call Hina\n6. Call Bilal"
+        #expect(Cleanup.tidy(list, raw: raw) == list)
+        for bullet in ["•", "*", "1)"] {
+            let other = list.replacingOccurrences(of: #"(?m)^\d+\."#, with: bullet, options: .regularExpression)
+            #expect(Cleanup.tidy(other, raw: raw) == other)
+        }
+        #expect(Cleanup.tidy("Call Ali and tell him that we will meet at 5", raw: "call Ali") == nil, "still catches invented text")
     }
 
     @Test("Prompts for coding and other apps") func promptsForCodingAndOtherApps() {

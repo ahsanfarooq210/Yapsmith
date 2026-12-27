@@ -14,6 +14,7 @@ Checks:
 swift test                                                 # quick, offline; add new ones in Tests/YapsmithTests
 YAPSMITH_TEST_KEY=… .build/release/Yapsmith --live-test    # rewrites against a real AI service
 YAPSMITH_TEST_KEY=… .build/release/Yapsmith --voice-test   # dictation with macOS voices
+YAPSMITH_TEST_KEY=… .build/release/Yapsmith --speed-test speech.wav en-US   # how long the text takes after the last word (16 kHz file)
 ```
 
 `YAPSMITH_TEST_PROVIDER` (`gemini`, `groq`, `openRouter`, `openAI`) and `YAPSMITH_TEST_MODEL` choose the service. Tests never touch the Keychain.

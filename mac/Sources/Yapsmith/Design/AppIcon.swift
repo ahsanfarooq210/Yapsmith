@@ -9,14 +9,14 @@ enum AppIcons {
     static func image(_ name: String) -> NSImage? {
         if let hit = cache[name] { return hit }
         let running = NSWorkspace.shared.runningApplications.first { Library.appName($0.localizedName) == name }?.bundleURL
-        // ponytail: looks in the usual folders only; apps elsewhere get the letter tile.
-        let installed = ["/Applications", "/System/Applications", "/System/Applications/Utilities", NSHomeDirectory() + "/Applications"]
-            .map { URL(fileURLWithPath: $0).appendingPathComponent(name + ".app") }
-            .first { FileManager.default.fileExists(atPath: $0.path) }
+        let installed = InstalledApps.shared.apps.first { $0.name.caseInsensitiveCompare(name) == .orderedSame || $0.title == name }?.url
         let image = (running ?? installed).map { NSWorkspace.shared.icon(forFile: $0.path) }
         cache[name] = image
         return image
     }
+
+    /// Apps that had no icon may have one once the list of installed apps is in.
+    static func forgetMissing() { cache = cache.filter { $0.value != nil } }
 }
 
 struct AppIcon: View {

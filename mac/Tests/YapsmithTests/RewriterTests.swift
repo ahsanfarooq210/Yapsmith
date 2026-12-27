@@ -23,6 +23,26 @@ struct RewriterTests {
         #expect(Provider.openAI.fallbackModel == "gpt-6-luna")
     }
 
+    @Test("OpenRouter falls back to another free model") func openRouterFallback() {
+        let models = { Rewriter.body(.openRouter, model: $0, system: "", text: "")["models"] as? [String] }
+        let gemma = Provider.openRouter.fallbackModel
+        #expect(models(gemma) == [gemma, "google/gemma-4-26b-a4b-it:free"], "never itself twice")
+        #expect(models("nvidia/nemotron-3-ultra-550b-a55b:free")?.last == gemma)
+    }
+
+    @Test("Dictation cleanup thinks as little as each model allows") func cleanupDoesNotThink() {
+        let effort = { (provider: Provider, model: String) in
+            Rewriter.body(provider, model: model, system: "", text: "", thinks: false)["reasoning_effort"] as? String
+        }
+        #expect(effort(.openAI, "gpt-6-luna") == "none")
+        #expect(effort(.groq, "qwen/qwen3.8-27b") == "none")
+        #expect(effort(.groq, "openai/gpt-oss-120b") == "low", "can't stop thinking")
+        #expect(effort(.gemini, "gemini-2.5-flash") == "none")
+        #expect(effort(.gemini, "gemini-3-flash") == "low", "can't stop thinking")
+        #expect(effort(.openRouter, "google/gemma-4-31b-it:free") == nil, "doesn't think unless asked")
+        #expect(effort(.openAI, "gpt-4o") == nil && effort(.custom, "any") == nil, "might refuse it")
+    }
+
     @Test("Low reasoning only for models that take it") func lowReasoningOnlyForModelsThatTakeIt() {
         let effort = { (provider: Provider, model: String) in
             Rewriter.body(provider, model: model, system: "", text: "")["reasoning_effort"] as? String

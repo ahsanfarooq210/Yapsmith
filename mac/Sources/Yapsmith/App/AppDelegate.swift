@@ -53,6 +53,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             if script == nil { writeInItem.submenu?.addItem(.separator()) }
         }
         menu.addItem(writeInItem)
+        let mics = NSMenuItem(title: "Microphone", action: nil, keyEquivalent: "")
+        mics.submenu = MicMenu()
+        menu.addItem(mics)
         menu.addItem(.separator())
         menu.addItem(item("Open Yapsmith", #selector(openHome)))
         menu.addItem(item("Settings…", #selector(openSettings), key: ","))
@@ -79,13 +82,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             Task { await Self.dictationTest() }
             return
         }
-        if CommandLine.arguments.contains("--tap-test") {
-            Task { await Self.tapTest() }
-            return
-        }
         // Someone who set everything up before there was a guide to finish doesn't need it.
         if TextBridge.isTrusted(prompt: false), Settings.shared.hasKey { Setup.finished = true }
-        if Setup.finished { showHome() } else { showSetup(Setup.shared.next) }
+        if !Setup.finished { showSetup(Setup.shared.next) } else if !Self.openedAtLogin(NSAppleEventManager.shared().currentAppleEvent) { showHome() }
+    }
+
+    /// Whether macOS started the app at login, from the event it launched with. Nobody asked for the window then, and it
+    /// takes about as much memory as the rest of the app.
+    nonisolated static func openedAtLogin(_ event: NSAppleEventDescriptor?) -> Bool {
+        event?.eventID == AEEventID(kAEOpenApplication) && event?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
     }
 
     private func item(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
@@ -104,8 +109,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     func windowWillClose(_ notification: Notification) {
         let closing = notification.object as? NSWindow
         if closing === homeWindow, Navigation.shared.setupStep == .done { Navigation.shared.setupStep = nil } // it said to close the window
+        DispatchQueue.main.async { self.forget(closing) } // once it's done closing
         guard ![homeWindow, settingsWindow].contains(where: { $0 !== closing && ($0?.isVisible == true || $0?.isMiniaturized == true) }) else { return }
         NSApp.setActivationPolicy(.accessory)
+    }
+
+    /// Frees a closed window; opening it again makes a new one.
+    private func forget(_ window: NSWindow?) {
+        guard let window, !window.isVisible, !window.isMiniaturized else { return } // opened again meanwhile
+        if window === homeWindow { homeWindow = nil } else if window === settingsWindow { (settingsWindow, settingsTitle) = (nil, nil) } else { return }
+        window.contentView = nil
     }
 
     func menuWillOpen(_ menu: NSMenu) {
@@ -251,6 +264,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             window.setFrameAutosaveName("YapsmithHome")
             if !window.setFrameUsingName("YapsmithHome") { window.center() }
             homeWindow = window
+            Task { await InstalledApps.shared.load() } // for their icons
         }
         bringForward(homeWindow)
         if isNew { homeWindow?.makeFirstResponder(nil) } // or the search field starts out with the cursor in it

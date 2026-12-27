@@ -11,6 +11,10 @@ enum VoiceTest {
         print("\(ok ? "PASS" : "FAIL")  \(name) — \(note.replacingOccurrences(of: "\n", with: " ⏎ "))")
     }
 
+    private static func items(_ text: String) -> Int {
+        text.components(separatedBy: "\n").filter { $0.range(of: Cleanup.listItem, options: .regularExpression) != nil }.count
+    }
+
     private static func speak(_ text: String, voice: String) throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("yapsmith-\(UUID()).aiff")
         let say = Process()
@@ -24,7 +28,7 @@ enum VoiceTest {
     static func run() async {
         if !useTestKey() { print("No YAPSMITH_TEST_KEY: AI cleanup steps fall back to the free on-device paths.") }
         Settings.shared.cleanUpVoice = true
-        print("Microphones: \(Microphones.all().map(\.name))")
+        print("Microphones: \(Microphones.all().map(\.localizedName))")
 
         print("\n== English dictation (Samantha voice, en-US, cleaned on this Mac) ==")
         Settings.shared.voiceLocale = "en-US"
@@ -38,7 +42,7 @@ enum VoiceTest {
             let lower = cleaned.lowercased()
             check("Correction kept only the new time", lower.contains("3") && !lower.contains("2 pm") && !lower.contains("2pm"), cleaned)
             check("Filler words removed", !lower.hasPrefix("um") && !lower.contains(" um "), "")
-            check("Spoken list became bullets", cleaned.components(separatedBy: "\n").filter { $0.hasPrefix("- ") }.count >= 3, "\(time) · \(cleaned)")
+            check("Spoken list became a list", items(cleaned) >= 3, "\(time) · \(cleaned)")
         } catch { check("English dictation", false, error.localizedDescription) }
 
         do {
@@ -86,6 +90,21 @@ enum VoiceTest {
             let start = Date()
             let cleaned = await Cleanup.run(raw, app: "Slack", fieldText: nil)
             check(name, ok(cleaned), String(format: "%.1fs · %@", Date().timeIntervalSince(start), cleaned))
+        }
+
+        print("\n== Layout nobody asked for out loud ==")
+        let layouts: [(String, String, (String) -> Bool)] = [
+            ("Points become bullets", "before the trip we still have a lot to do someone has to book the hotel Omar needs to renew his passport and we haven't told the school yet",
+             { items($0) == 3 && $0.contains("- ") }),
+            ("Steps become numbers", "to set it up first download the app then open the settings and paste your key and finally restart it", { $0.contains("1. ") && items($0) >= 3 }),
+            ("Topics become paragraphs", "the release went out yesterday and nobody has reported a problem so far so I think we can close that ticket. about the hiring we spoke to two people this week and both were good and I would like to invite Sara for a second round",
+             { $0.contains("\n\n") && items($0) == 0 }),
+            ("A short message stays plain", "hey can you bring the charger the blue folder and my jacket when you come", { !$0.contains("\n") }),
+            ("One thought stays plain", "I think the new design looks much better than the old one and we should ship it this week", { !$0.contains("\n") }),
+        ]
+        for (name, raw, ok) in layouts {
+            let cleaned = await Cleanup.run(raw, app: "Notes", fieldText: nil)
+            check(name, ok(cleaned), cleaned)
         }
 
         print("\n== Coding apps and cleanup levels ==")
