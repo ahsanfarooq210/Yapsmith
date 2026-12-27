@@ -1,14 +1,14 @@
 name: Release
 
-# Every merge to main runs this. It ships only when mac/Info.plist has a version that isn't released yet, so feature
-# PRs pass straight through and a release PR (the version bump plus mac/release-notes.md) publishes the DMG.
+# Every push to main tests, builds and publishes a new release in this repo, with the DMG attached.
+# mac/release.sh picks the version: one patch above the last tag, or Info.plist's version when that's higher.
 on:
   push:
     branches: [main]
   workflow_dispatch:
 
 permissions:
-  contents: write # push the version tag to this repo
+  contents: write # create the release and its tag
 
 concurrency:
   group: release
@@ -20,25 +20,19 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the version and the notes come from the tags and commits
 
-      - name: Is this version new?
-        id: version
-        run: |
-          version=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" mac/Info.plist)
-          if curl -fsS -o /dev/null "https://api.github.com/repos/ahsanfarooq210/yapsmith-releases/releases/tags/v$version"; then
-            echo "v$version is already released; nothing to ship."
-            echo "new=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "new=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      # Installed copies accept updates only from the same "Yapsmith Dev" certificate, so CI signs with that one.
+      # Installed copies accept updates only from the certificate they were signed with, so every release needs the same one.
       - name: Add the signing certificate
-        if: steps.version.outputs.new == 'true'
         env:
           P12: ${{ secrets.SIGNING_CERT_P12 }}
           P12_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
         run: |
+          if [ -z "$P12" ]; then
+            echo "::warning::SIGNING_CERT_P12 isn't set, so this release is ad-hoc signed: installed copies can't update to it by themselves."
+            exit 0
+          fi
           keychain="$RUNNER_TEMP/signing.keychain-db"
           password=$(uuidgen)
           security create-keychain -p "$password" "$keychain"
@@ -51,7 +45,6 @@ jobs:
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
 
       - name: Build, check and publish
-        if: steps.version.outputs.new == 'true'
         env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }} # can create releases in ahsanfarooq210/yapsmith-releases
+          GH_TOKEN: ${{ github.token }}
         run: mac/release.sh

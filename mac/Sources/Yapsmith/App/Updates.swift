@@ -10,7 +10,7 @@ struct Release {
 
 /// New versions are GitHub releases with the DMG attached; no server of ours involved.
 enum Updates {
-    static let repo = "ahsanfarooq210/yapsmith-releases" // public: releases only; the code repo is private
+    static let repo = "ahsanfarooq210/Yapsmith" // must be public: the app asks GitHub without logging in
     static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
 
     /// The latest release if it's newer than this build; nil when up to date. Throws when GitHub can't be reached.
