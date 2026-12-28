@@ -30,7 +30,6 @@ struct MainView: View {
         }
         .font(.app(13.5)).foregroundStyle(UI.ink).tint(UI.accent)
         .background(UI.surface)
-        .ignoresSafeArea() // the title bar is ours; the window's traffic lights sit over it
         .frame(minWidth: 900, minHeight: 620)
         .task { await setup.watch() }
     }

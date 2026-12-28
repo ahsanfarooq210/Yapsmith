@@ -260,7 +260,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             // becoming a regular app (below) moves it there, and macOS stayed on the full-screen app.
             window.collectionBehavior.insert(.moveToActiveSpace)
             window.delegate = self
-            window.contentView = NSHostingView(rootView: MainView(nav: .shared, history: .shared, settings: .shared))
+            let host = NSHostingView(rootView: MainView(nav: .shared, history: .shared, settings: .shared))
+            host.safeAreaRegions = [] // our title bar covers it; with one, scroll views reach up over the bar and take its clicks (apps built with the macOS 26 SDK)
+            window.contentView = host
             window.setFrameAutosaveName("YapsmithHome")
             if !window.setFrameUsingName("YapsmithHome") { window.center() }
             homeWindow = window
