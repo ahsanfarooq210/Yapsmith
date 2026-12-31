@@ -11,6 +11,11 @@ final class PalettePanel: NSPanel {
         editor?.useAppColors()
         return editor
     }
+    // Nothing may arrive after it's closed: with "Replace right away" it would land in whatever app is in front by then.
+    override func close() {
+        super.close()
+        Palette.shared.stop()
+    }
     // Like Spotlight: clicking into another app closes the palette, since Esc can't reach it once it lost focus.
     override func resignKey() {
         super.resignKey()
@@ -33,11 +38,16 @@ final class Palette: ObservableObject {
 
     @Published var source = ""
     @Published var sourceApp = ""
-    @Published var versions: [String] = []
-    @Published var selected = 0
+    /// What was asked for on top of the action. Every one is worked out from `source`, never from an earlier result.
+    struct Ask: Hashable { var length = Length.same, refinements: [String] = [] }
+    struct Answer { var versions: [String], selected = 0 }
+    @Published private(set) var ask = Ask()
+    /// Kept until another action runs, so going back to a length shows the same versions again.
+    @Published private(set) var answers: [Ask: Answer] = [:]
+    /// The last one that was answered: it stays as an outline while the next one loads.
+    private var answered = Ask()
     @Published var busy = false
     @Published var error: String?
-    @Published var length = Length.same
     /// What's typed at the top, or in the refine box under the results.
     @Published var instruction = "" { didSet { if instruction != oldValue { row = firstRow } } }
     @Published var lastAction: Action?
@@ -47,6 +57,27 @@ final class Palette: ObservableObject {
     @Published var row = 0
     private var panel: PalettePanel?
     private var task: Task<Void, Never>?
+    /// Tests put their own here.
+    var rewrite: (Action, String, Length, Int) async throws -> [String] = { try await Rewriter.run($0, text: $1, length: $2, count: $3) }
+
+    var versions: [String] {
+        get { answers[ask]?.versions ?? [] }
+        set { answers[ask] = newValue.isEmpty ? nil : Answer(versions: newValue) }
+    }
+    var selected: Int {
+        get { answers[ask]?.selected ?? 0 }
+        set { answers[ask]?.selected = newValue }
+    }
+    var length: Length {
+        get { ask.length }
+        set { show(Ask(length: newValue, refinements: ask.refinements)) }
+    }
+    var showsResults: Bool { !answers.isEmpty || (busy && Settings.shared.showVersions) }
+    /// What stands in for the versions while they load: the ones before, or the original text.
+    var outline: [String] {
+        let sample = isWriting ? String(repeating: "Something new to say ", count: 5) : source
+        return answers[ask]?.versions ?? answers[answered]?.versions ?? Array(repeating: sample, count: 3)
+    }
 
     /// Nothing selected: the palette writes new text at the cursor instead of rewriting.
     var isWriting: Bool { source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -66,12 +97,18 @@ final class Palette: ObservableObject {
 
     /// An arrow key. False when the text field should have it.
     func move(_ dx: Int, _ dy: Int) -> Bool {
-        guard !needsKey, !busy else { return false }
-        if !versions.isEmpty {
-            guard dy != 0 else { return false }
+        guard !needsKey else { return false }
+        if showsResults {
+            if dx != 0 {
+                guard instruction.isEmpty else { return false }
+                length = Length(rawValue: length.rawValue + dx) ?? length
+                return true
+            }
+            guard !busy, !versions.isEmpty else { return false }
             selected = min(max(selected + dy, 0), versions.count - 1)
             return true
         }
+        guard !busy else { return false }
         if !rows.isEmpty {
             guard dy != 0 else { return false }
             row = min(max(row + dy, 0), rows.count - 1)
@@ -103,6 +140,7 @@ final class Palette: ObservableObject {
     // MARK: Opening
 
     func open() async {
+        if panel?.isVisible == true { return close() } // the same key again; ⌘C would go to the palette itself
         guard Settings.shared.canRewrite else { return askForKey() }
         guard Self.trusted() else { return }
         let app = Self.frontApp
@@ -117,17 +155,17 @@ final class Palette: ObservableObject {
     }
 
     private func start(on text: String, from app: String) {
-        task?.cancel() // or the last text's result could land here
+        stop() // or the last text's result could land here
         source = text
         sourceApp = app
-        versions = []
+        (ask, answered, answers) = (Ask(), Ask(), [:])
         error = nil
-        busy = false
         instruction = ""
         lastAction = nil
         needsKey = false
         picked = Action.rewrite[0]
         row = firstRow
+        if !Settings.shared.offlineMode { Rewriter.connect() } // while they choose
         show()
     }
 
@@ -157,36 +195,75 @@ final class Palette: ObservableObject {
 
     func run(_ action: Action) {
         lastAction = action
+        (ask, answered, answers) = (Ask(), Ask(), [:])
+        generate()
+    }
+
+    /// Another length or refinement of the same action: right away when it was made before.
+    func show(_ next: Ask) {
+        guard next != ask else { return }
+        stop()
+        error = nil
+        ask = next
+        if answers[next] == nil { generate() } else { answered = next }
+    }
+
+    /// Asks for what `ask` says, again if it's already there.
+    func generate() {
+        guard let action = lastAction else { return }
+        stop()
         busy = true
         error = nil
-        let count = Settings.shared.showVersions ? 3 : 1
+        let ask = ask, count = Settings.shared.showVersions ? 3 : 1
+        let refined = ask.refinements.isEmpty ? action
+            : .custom(([action.instruction] + ask.refinements.map { "Also: \($0)" }).joined(separator: " "), title: action.title)
         task = Task {
             do {
-                let result = try await Rewriter.run(action, text: source, length: length, count: count)
+                let versions = try await rewrite(refined, source, ask.length, count)
                 guard !Task.isCancelled else { return }
                 busy = false
-                if count == 1 { replace(with: result[0]) } else { versions = result; selected = 0 }
+                if count == 1 { return replace(with: versions[0]) }
+                answers[ask] = Answer(versions: versions)
+                answered = ask
             } catch {
                 guard !Task.isCancelled else { return }
                 busy = false
                 self.error = error.localizedDescription
-                guard versions.isEmpty else { return }
-                // Back where it was asked, so Return tries the same thing again.
-                if Action.groups.contains(where: { $0.actions.contains(action) }) { picked = action } else {
-                    instruction = action.instruction
-                    row = rows.count - 1
-                }
+                if answers.isEmpty { return askAgain() }
+                // Back to the versions that are there, with the words that didn't work ready to send again.
+                if ask.refinements.count > answered.refinements.count, instruction.isEmpty { instruction = ask.refinements.last ?? "" }
+                self.ask = answered
             }
         }
+    }
+
+    func stop() {
+        task?.cancel()
+        busy = false
     }
 
     func retry() { if let lastAction { run(lastAction) } }
 
     private func refine() {
-        guard let lastAction else { return }
-        let extra = request
+        let words = request
         instruction = ""
-        run(.custom("\(lastAction.instruction) Also: \(extra)", title: lastAction.title))
+        show(Ask(length: length, refinements: ask.refinements + [words]))
+    }
+
+    func removeRefinement(at index: Int) {
+        var next = ask
+        next.refinements.remove(at: index)
+        show(next)
+    }
+
+    /// Where it was asked, so Return asks the same thing again.
+    private func askAgain() {
+        ask = Ask()
+        guard let action = lastAction else { return }
+        if Action.groups.contains(where: { $0.actions.contains(action) }) { picked = action } else {
+            instruction = action.instruction
+            row = rows.count - 1
+        }
     }
 
     func replace(with text: String) {
@@ -211,9 +288,11 @@ final class Palette: ObservableObject {
     }
 
     func back() {
-        versions = []
+        stop()
+        answers = [:]
         error = nil
         instruction = ""
+        askAgain()
     }
 
     func close() { panel?.close() }

@@ -5,13 +5,14 @@ struct PaletteView: View {
     @ObservedObject var palette: Palette
     @ObservedObject var settings: Settings
     @State private var hovered: Action?
+    @State private var showsAll = false // of the original text
     @FocusState private var focused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
             if palette.needsKey {
                 needsKey
-            } else if !palette.versions.isEmpty {
+            } else if palette.showsResults {
                 results
             } else if palette.busy {
                 working
@@ -25,7 +26,7 @@ struct PaletteView: View {
         .background(UI.surface)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(UI.border))
-        .onChange(of: palette.busy) { if !palette.busy { focused = true } } // the refine box loses it while it's disabled
+        .onChange(of: palette.source) { showsAll = false }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { palette.fit($0) }
         .frame(maxHeight: .infinity, alignment: .top)
     }
@@ -47,20 +48,26 @@ struct PaletteView: View {
         }
     }
 
-    /// What it works on, or where new text will go.
+    /// What it works on, or where new text will go. Stays on screen with the results, to compare; a click shows all of it.
     private var source: some View {
-        HStack(spacing: 8) {
+        let isLong = !palette.isWriting && (palette.source.count > 48 || palette.source.contains("\n"))
+        return HStack(alignment: showsAll ? .top : .center, spacing: 8) {
             if !palette.sourceApp.isEmpty { AppIcon(name: palette.sourceApp, size: 18) }
             if palette.isWriting {
                 Text("Nothing selected. This goes where your cursor is\(palette.sourceApp.isEmpty ? "" : " in \(palette.sourceApp)").")
             } else {
                 let words = palette.source.split(whereSeparator: \.isWhitespace).count
                 Text("\(words) \(words == 1 ? "word" : "words")\(palette.sourceApp.isEmpty ? "" : " from \(palette.sourceApp)")").fixedSize()
-                Text("“\(palette.source.replacingOccurrences(of: "\n", with: " "))”").font(.app(12.5, for: palette.source)).truncationMode(.tail)
+                Text("“\(showsAll ? palette.source : palette.source.replacingOccurrences(of: "\n", with: " "))”")
+                    .font(.app(12.5, for: palette.source)).truncationMode(.tail).lineLimit(showsAll ? 8 : 1)
             }
             Spacer(minLength: 0)
+            if isLong { Image(systemName: showsAll ? "chevron.up" : "chevron.down").font(.system(size: 9, weight: .semibold)).padding(.top, showsAll ? 4 : 0) }
         }
         .font(.app(12.5)).lineLimit(1).foregroundStyle(UI.secondary)
+        .contentShape(Rectangle())
+        .onTapGesture { if isLong { showsAll.toggle() } }
+        .accessibilityElement(children: .combine).accessibilityAddTraits(isLong ? .isButton : [])
         .padding(.horizontal, 18).padding(.bottom, 10)
     }
 
@@ -134,8 +141,9 @@ struct PaletteView: View {
     private var working: some View {
         HStack(spacing: 14) {
             WaveBars(animated: true)
-            Text(palette.isWriting ? "Writing…" : palette.lastAction?.progress ?? "Rewriting…").font(.app(15, .medium))
+            Text(progress).font(.app(15, .medium))
             Spacer()
+            Text("esc cancel").font(.app(12)).foregroundStyle(UI.secondary)
             if !palette.sourceApp.isEmpty { AppIcon(name: palette.sourceApp, size: 20) }
         }
         .padding(.horizontal, 18).frame(height: 60)
@@ -174,58 +182,104 @@ struct PaletteView: View {
     // MARK: Results
 
     private var results: some View {
-        VStack(spacing: 0) {
+        let refining = !palette.instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let waiting = palette.busy || palette.versions.isEmpty
+        return VStack(spacing: 0) {
             HStack(spacing: 8) {
-                IconButton("chevron.left", "Back to actions") { palette.back() }
+                IconButton("chevron.left", "Back to actions (⌘[)") { palette.back() }.keyboardShortcut("[", modifiers: .command)
                 Text(heading).font(.app(15, .semibold, for: heading)).lineLimit(1).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Segments(title: "Length", options: Length.allCases.map { ($0, $0.label) }, selection: $palette.length)
-                    .onChange(of: palette.length) { palette.retry() }
             }
             .padding(.leading, 10).padding(.trailing, 14).frame(height: 50)
+            source
             if let error = palette.error { problem(error) }
             ScrollView {
                 VStack(spacing: 4) {
-                    ForEach(Array(palette.versions.enumerated()), id: \.offset) { index, version in versionRow(version, index) }
+                    ForEach(Array(palette.outline.enumerated()), id: \.offset) { index, version in versionRow(version, index) }
                 }
                 .padding(.horizontal, 14)
             }
             .scrollBounceBehavior(.basedOnSize)
             .frame(maxHeight: 320)
+            .disabled(waiting).accessibilityHidden(waiting)
+            .overlay { if palette.busy { waitingLabel } }
+            if !palette.ask.refinements.isEmpty { refinements }
             HStack(spacing: 6) {
                 field("Refine: “mention the deck”", size: 13.5).padding(.horizontal, 12).frame(height: 34)
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(UI.field))
-                Button("Try again") { palette.retry() }.buttonStyle(AppButton(look: .quiet, height: 34))
+                IconButton("arrow.clockwise", "Write new versions (⌘R)", size: 34) { palette.generate() }
+                    .keyboardShortcut("r", modifiers: .command).disabled(waiting)
                 Button("Copy") { palette.copy(palette.versions[palette.selected]) }
-                    .buttonStyle(AppButton(look: .outlined, height: 34)).keyboardShortcut("c", modifiers: .command)
-                Button("\(palette.isWriting ? "Insert" : "Replace") ↵") { palette.replace(with: palette.versions[palette.selected]) }
-                    .buttonStyle(AppButton(height: 34))
+                    .buttonStyle(AppButton(look: .outlined, height: 34)).keyboardShortcut("c", modifiers: .command).disabled(waiting)
+                Button("\(refining ? "Refine" : palette.isWriting ? "Insert" : "Replace") ↵") { palette.submit() }
+                    .buttonStyle(AppButton(height: 34)).disabled(waiting)
             }
             .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 12)
-            footer("⌘1–\(palette.versions.count) pick · double-click or ↵ \(palette.isWriting ? "insert" : "replace") · ⌘C copy")
+            footer(waiting ? "esc cancel" : refining ? "↵ refine · esc close"
+                   : "↑↓ pick · ←→ length · ↵ \(palette.isWriting ? "insert" : "replace") · esc close")
         }
-        .disabled(palette.busy)
-        .overlay { if palette.busy { UI.surface.opacity(0.5).overlay { WaveBars(animated: true) } } }
+    }
+
+    private var waitingLabel: some View {
+        HStack(spacing: 10) {
+            WaveBars(animated: true)
+            Text(progress).font(.app(13.5, .medium))
+        }
+        .padding(.horizontal, 16).frame(height: 40)
+        .background(RoundedRectangle(cornerRadius: 10).fill(UI.surface).strokeBorder(UI.border))
+    }
+
+    /// What was typed to refine the results; taking one away goes back to how they were.
+    private var refinements: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(Array(palette.ask.refinements.enumerated()), id: \.offset) { index, words in
+                    HStack(spacing: 2) {
+                        Text(words).font(.app(12.5, .medium, for: words)).lineLimit(1).frame(maxWidth: 300).fixedSize()
+                        IconButton("xmark", "Remove “\(words)”", size: 20) { palette.removeRefinement(at: index) }
+                    }
+                    .foregroundStyle(UI.accentStrong)
+                    .padding(.leading, 10).padding(.trailing, 3).frame(height: 26)
+                    .background(Capsule().fill(UI.tint))
+                }
+            }
+            .padding(.horizontal, 14)
+        }
+        .padding(.top, 8)
     }
 
     /// What was asked: the action's name, or the words themselves.
     private var heading: String {
         guard let action = palette.lastAction else { return "Result" }
-        return action.id == "voice" ? "“\(action.instruction)”" : action.title
+        return ["voice", "custom"].contains(action.id) ? "“\(action.instruction)”" : action.title
+    }
+
+    private var progress: String {
+        if palette.isWriting { return "Writing…" }
+        if !palette.answers.isEmpty, palette.versions.isEmpty, palette.length != .same { return "Making it \(palette.length.label.lowercased())…" }
+        return palette.lastAction?.progress ?? "Rewriting…"
     }
 
     private func versionRow(_ text: String, _ index: Int) -> some View {
-        let selected = index == palette.selected
+        let selected = index == palette.selected && !palette.busy
+        let words = text.split(whereSeparator: \.isWhitespace).count
         return Button { palette.selected = index } label: {
             HStack(alignment: .top, spacing: 14) {
                 VStack(alignment: .leading, spacing: 1) {
-                    if index == 0, palette.versions.count > 1 {
+                    if index == 0, palette.outline.count > 1 {
                         Text("Recommended").font(.app(12, .medium)).foregroundStyle(selected ? UI.accentStrong : UI.secondary)
                     }
                     Text(text).font(.app(14.5, for: text)).lineSpacing(3).multilineTextAlignment(.leading).reading(text)
                 }
-                Text("⌘\(index + 1)").font(.app(12)).foregroundStyle(selected ? UI.accentStrong : UI.secondary).padding(.top, 2)
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text("⌘\(index + 1)")
+                    Text("\(words) \(words == 1 ? "word" : "words")")
+                }
+                .font(.app(12)).foregroundStyle(selected ? UI.accentStrong : UI.secondary).fixedSize()
             }
+            .redacted(reason: palette.busy ? .placeholder : [])
+            .opacity(palette.busy ? 0.5 : 1)
             .padding(.horizontal, 12).padding(.vertical, 10)
             .background(RoundedRectangle(cornerRadius: 10).fill(selected ? UI.tint : .clear).strokeBorder(selected ? UI.heat[2] : .clear))
             .contentShape(Rectangle())

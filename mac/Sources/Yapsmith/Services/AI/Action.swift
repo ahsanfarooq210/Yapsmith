@@ -75,6 +75,10 @@ struct Action: Identifiable, Hashable {
 
 enum Length: Int, CaseIterable {
     case shorter, same, longer
-    var label: String { ["Shorter", "Same", "Longer"][rawValue] }
-    var hint: String { ["Make the result shorter than the input.", "", "Make the result a bit longer than the input."][rawValue] }
+    var label: String { ["Shorter", "Normal", "Longer"][rawValue] }
+    /// Measured against the task, not the input: a longer summary is still a summary. "Rephrase" asks to keep the length, so it has to win.
+    var hint: String {
+        ["Length: clearly shorter than this task would normally give. This overrides anything above about length.", "",
+         "Length: clearly longer than this task would normally give, without adding facts. This overrides anything above about length."][rawValue]
+    }
 }

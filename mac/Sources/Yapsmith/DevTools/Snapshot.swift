@@ -5,7 +5,7 @@ import SwiftUI
 /// Screen Recording permission.
 @MainActor
 enum Snapshot {
-    private static let home = NSSize(width: 1080, height: 720), settingsSize = NSSize(width: 640, height: 532), small = NSSize(width: 560, height: 420)
+    private static let home = NSSize(width: 1080, height: 720), settingsSize = NSSize(width: 640, height: 532), small = NSSize(width: 560, height: 420), tall = NSSize(width: 560, height: 540)
 
     static func run(to folder: String) {
         NSApplication.shared.setActivationPolicy(.prohibited)
@@ -45,8 +45,14 @@ enum Snapshot {
                     "I won’t be able to make tomorrow’s meeting. Can we move it to next week?",
                     "Unfortunately, I need to cancel tomorrow’s meeting due to time constraints. Please suggest a time next week.",
                 ]
-            }, paletteView, small),
-            ("palette-error", { palette.versions = []; palette.error = "Can’t reach Groq. Check your internet connection." }, paletteView, small),
+            }, paletteView, tall),
+            ("palette-regenerate", { palette.busy = true }, paletteView, tall),
+            ("palette-refined", {
+                palette.busy = false
+                palette.rewrite = { _, _, _, _ in ["Kal ki meeting cancel kar dein, agle hafte rakh lein.", "کل کی میٹنگ منسوخ کر دیں، مجھے وقت نہیں ہے۔ اگلے ہفتے رکھ لیں۔"] }
+                palette.show(.init(length: .shorter, refinements: ["mention the deck", "sound warmer"]))
+            }, paletteView, tall),
+            ("palette-error", { palette.back(); palette.error = "Can’t reach Groq. Check your internet connection." }, paletteView, small),
             ("palette-busy", { palette.error = nil; palette.busy = true }, paletteView, small),
             ("palette-write", { palette.busy = false; palette.source = "" }, paletteView, small),
             ("palette-nokey", { palette.needsKey = true }, paletteView, small),

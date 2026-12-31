@@ -98,7 +98,7 @@ struct RewriterTests {
 
     @Test("Prompt for several shorter versions") func promptForSeveralShorterVersions() {
         let prompt = Rewriter.systemPrompt(Action.rewrite[1], length: .shorter, count: 3, notes: "")
-        #expect(prompt.contains("3 clearly different versions") && prompt.contains("shorter than the input"))
+        #expect(prompt.contains("3 clearly different versions") && prompt.contains("clearly shorter"))
     }
 
     @Test("Prompts for writing, custom requests and rewrites") func promptsForWritingCustomRequestsAndRewrites() {
