@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import Yapsmith
 
@@ -59,6 +60,40 @@ struct RewriterTests {
         #expect(Rewriter.problem(429, .groq, detail: nil).contains("free Groq limit"))
         #expect(Rewriter.problem(401, .openAI, detail: nil).contains("didn't accept"))
         #expect(Rewriter.problem(400, .openAI, detail: "Bad model") == "Bad model")
+    }
+
+    @Test("Only Haiku models from Anthropic's list, in its order") func onlyHaikuModels() {
+        let list: [[String: Any]] = [["id": "claude-opus-5-6", "line": "opus"], ["id": "claude-haiku-5-5", "line": "haiku"],
+                                     ["id": "claude-other", "line": NSNull()], ["id": "claude-haiku-4-5-20251001", "line": "haiku"]]
+        #expect(Rewriter.haikus(list) == ["claude-haiku-5-5", "claude-haiku-4-5-20251001"])
+    }
+
+    @Test("Each Claude model gets only the settings it takes") func claudeSettings() {
+        let body = { (model: String, thinks: Bool) in Rewriter.body(.anthropic, model: model, system: "S", text: "T", thinks: thinks) }
+        let effort = { (model: String) in (body(model, false)["output_config"] as? [String: String])?["effort"] }
+        let thinking = { (model: String, thinks: Bool) in (body(model, thinks)["thinking"] as? [String: String])?["type"] }
+        let haiku = body("claude-haiku-5-5", true)
+        #expect(haiku["system"] as? String == "S" && haiku["max_tokens"] as? Int == 16000)
+        #expect(haiku["messages"] as? [[String: String]] == [["role": "user", "content": "T"]], "the system prompt isn't a message")
+        #expect(haiku["reasoning_effort"] == nil, "OpenAI's name for it")
+        #expect(effort("claude-haiku-5-5") == "low")
+        #expect(thinking("claude-haiku-5-5", false) == "disabled" && thinking("claude-haiku-5-5", true) == nil)
+        #expect(effort("claude-haiku-4-5-20251001") == nil && thinking("claude-haiku-4-5-20251001", false) == nil, "refuses effort, doesn't think")
+        #expect(effort("claude-3-5-haiku-20241022") == nil, "older names put the number first")
+        #expect(effort("claude-haiku-6") == "low" && thinking("claude-haiku-6", false) == nil, "might refuse to stop thinking")
+        #expect(effort("claude-sonnet-4-5") == nil && thinking("claude-opus-5-6", false) == nil, "typed in, might refuse either")
+    }
+
+    @Test("Claude's answer is read without its thinking") func claudesAnswer() throws {
+        let content: [[String: Any]] = [["type": "thinking", "thinking": ""], ["type": "text", "text": "Hello"]]
+        #expect(try Rewriter.reply(["content": content, "stop_reason": "end_turn"], .anthropic) == "Hello")
+        for reason in ["refusal", "max_tokens"] {
+            #expect(throws: YapsmithError.self, "a partial answer must not replace the text") {
+                try Rewriter.reply(["content": content, "stop_reason": reason], .anthropic)
+            }
+        }
+        #expect(try Rewriter.reply(["choices": [["message": ["content": "Hi"]]]], .groq) == "Hi")
+        #expect(!Rewriter.problem(429, .anthropic, detail: nil).contains("free"), "there's no free tier")
     }
 
     @Test("Prompt for several shorter versions") func promptForSeveralShorterVersions() {

@@ -92,8 +92,8 @@ final class LiveCleanup {
     }
 
     /// Words in a piece, at least. Smaller ones leave less to wait for, but each carries the whole prompt (about 1,000
-    /// tokens), and the free tiers allow little a minute (Groq 8,000). OpenAI's keys are paid for.
-    nonisolated static func pieceWords(_ provider: Provider) -> Int { provider == .openAI ? 25 : 40 }
+    /// tokens), and the free tiers allow little a minute (Groq 8,000). OpenAI's and Anthropic's keys are paid for.
+    nonisolated static func pieceWords(_ provider: Provider) -> Int { provider.isPaid ? 25 : 40 }
 
     /// The start of `text` that can be cleaned up by itself: whole sentences, cut where the next one is complete and
     /// neither takes anything back nor belongs to the same spoken list or line break. nil: wait for more.

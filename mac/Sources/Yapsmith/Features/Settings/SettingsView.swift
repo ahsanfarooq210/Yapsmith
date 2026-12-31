@@ -188,7 +188,9 @@ struct SettingsView: View {
             }
         }
         row("Service", settings.provider.hint) {
-            Segments(title: "Service", options: Provider.allCases.map { ($0, $0.label) }, selection: $settings.provider)
+            ChoiceMenu(title: "Service", current: settings.provider.label, selection: $settings.provider) {
+                ForEach(Provider.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
         }
         if settings.provider == .custom {
             row("Base URL") {

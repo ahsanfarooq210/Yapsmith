@@ -1,8 +1,8 @@
 import Foundation
 
-/// AI services with an OpenAI-style API, most with a free key. The user brings their own key; Yapsmith has no server.
+/// AI services, most with a free key. All have an OpenAI-style API except Anthropic. The user brings their own key; Yapsmith has no server.
 enum Provider: String, CaseIterable {
-    case groq, gemini, openRouter, openAI, custom
+    case groq, gemini, openRouter, openAI, anthropic, custom
 
     var name: String {
         switch self {
@@ -10,6 +10,7 @@ enum Provider: String, CaseIterable {
         case .groq: "Groq"
         case .openRouter: "OpenRouter"
         case .openAI: "OpenAI"
+        case .anthropic: "Anthropic"
         case .custom: "Other (OpenAI-compatible)"
         }
     }
@@ -19,7 +20,7 @@ enum Provider: String, CaseIterable {
         switch self {
         case .gemini: "Gemini"
         case .custom: "Other"
-        case .groq, .openRouter, .openAI: name
+        case .groq, .openRouter, .openAI, .anthropic: name
         }
     }
 
@@ -29,13 +30,17 @@ enum Provider: String, CaseIterable {
         case .groq: "Fastest replies. Free key, no card."
         case .openRouter: "Many free models, including DeepSeek and Gemma."
         case .openAI: "GPT-6 Luna, quick and very cheap. Needs credit on your OpenAI account."
+        case .anthropic: "Claude Haiku, quick and cheap. Needs credit on your Anthropic account."
         case .custom: "Any service with an OpenAI-style API."
         }
     }
     /// The ones the setup guide offers.
     static let free: [Provider] = [.groq, .gemini, .openRouter]
 
-    var keyLinkTitle: String { self == .openAI ? "Get a key" : "Get a free key" }
+    /// Its keys cost money, so there's no free tier to run out of.
+    var isPaid: Bool { self == .openAI || self == .anthropic }
+
+    var keyLinkTitle: String { isPaid ? "Get a key" : "Get a free key" }
 
     /// Where the user gets a key.
     var keyPage: URL? {
@@ -44,6 +49,7 @@ enum Provider: String, CaseIterable {
         case .groq: URL(string: "https://console.groq.com/keys")
         case .openRouter: URL(string: "https://openrouter.ai/keys")
         case .openAI: URL(string: "https://platform.openai.com/api-keys")
+        case .anthropic: URL(string: "https://platform.claude.com/keys/api-keys")
         case .custom: nil
         }
     }
@@ -63,6 +69,7 @@ enum Provider: String, CaseIterable {
         case .groq: Self.groqURL
         case .openRouter: "https://openrouter.ai/api/v1/"
         case .openAI: "https://api.openai.com/v1/"
+        case .anthropic: "https://api.anthropic.com/v1/"
         case .custom: Settings.shared.customURL.hasSuffix("/") ? Settings.shared.customURL : Settings.shared.customURL + "/"
         }
     }
@@ -74,6 +81,7 @@ enum Provider: String, CaseIterable {
         case .groq: "openai/gpt-oss-120b"
         case .openRouter: "google/gemma-4-31b-it:free"
         case .openAI: "gpt-6-luna"
+        case .anthropic: "claude-haiku-5-5"
         case .custom: ""
         }
     }
@@ -84,7 +92,7 @@ enum Provider: String, CaseIterable {
         case .gemini: ["flash"]
         case .groq: ["gpt-oss-120b", "gpt-oss-20b", "qwen"]
         case .openRouter: ["gemma-4-31b-it:free", "gemma-4-26b-a4b-it:free", "deepseek", ":free"]
-        case .openAI, .custom: [] // OpenAI lists only Luna, newest first
+        case .openAI, .anthropic, .custom: [] // OpenAI lists only Luna and Anthropic only Haiku, newest first
         }
     }
 }

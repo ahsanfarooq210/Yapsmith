@@ -83,24 +83,39 @@ enum Rewriter {
         if settings.offlineMode { return try await onDevice(system: system, text: text) }
         guard settings.hasKey else { throw YapsmithError(message: "Add a free AI key in Settings › AI to use this.") }
         let provider = settings.provider, model = settings.activeModel
-        guard let url = URL(string: provider.baseURL + "chat/completions"), url.host != nil else {
+        guard let url = URL(string: provider.baseURL + (provider == .anthropic ? "messages" : "chat/completions")), url.host != nil else {
             throw YapsmithError(message: "The AI address in Settings › AI isn't valid.")
         }
-        var request = authorized(url, key: settings.apiKey, timeout: timeout)
+        var request = authorized(url, provider, key: settings.apiKey, timeout: timeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: body(provider, model: model, system: system, text: text, thinks: thinks))
         let json = try await send(request, provider: provider)
         let usage = json["usage"] as? [String: Any]
-        Log.add("Model \(json["model"] ?? model), tokens in \(usage?["prompt_tokens"] ?? "?") out \(usage?["completion_tokens"] ?? "?")")
-        let message = (json["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any]
-        guard let output = message?["content"] as? String, !output.isEmpty else {
+        Log.add("Model \(json["model"] ?? model), tokens in \(usage?["prompt_tokens"] ?? usage?["input_tokens"] ?? "?") out \(usage?["completion_tokens"] ?? usage?["output_tokens"] ?? "?")")
+        guard let output = try reply(json, provider), !output.isEmpty else {
             throw YapsmithError(message: "\(provider.name) sent back nothing. Try again, or pick another model in Settings › AI.")
         }
         return output
     }
 
+    /// The text of a model's answer; nil when there is none.
+    static func reply(_ json: [String: Any], _ provider: Provider) throws -> String? {
+        guard provider == .anthropic else {
+            return ((json["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any])?["content"] as? String
+        }
+        // Checked first: what comes with these is cut off, and would replace the user's text.
+        switch json["stop_reason"] as? String {
+        case "refusal": throw YapsmithError(message: "Claude declined this one. Try wording it differently.")
+        case "max_tokens", "model_context_window_exceeded": throw YapsmithError(message: "That's too long for one go. Try a shorter piece of text.")
+        default: break
+        }
+        // Thinking comes in blocks of its own, before the answer.
+        return (json["content"] as? [[String: Any]])?.filter { $0["type"] as? String == "text" }.compactMap { $0["text"] as? String }.joined()
+    }
+
     static func body(_ provider: Provider, model: String, system: String, text: String, thinks: Bool = true) -> [String: Any] {
+        if provider == .anthropic { return anthropicBody(model: model, system: system, text: text, thinks: thinks) }
         var body: [String: Any] = ["messages": [["role": "system", "content": system], ["role": "user", "content": text]]]
         // OpenRouter's free models are flaky and each has its own daily cap; fall back to another free one.
         // Elsewhere the model stays exact.
@@ -110,6 +125,16 @@ enum Rewriter {
             body["model"] = model
         }
         body["reasoning_effort"] = effort(provider, model: model, thinks: thinks)
+        return body
+    }
+
+    /// Haiku 5.5 thinks unless told not to. Haiku 4.5 and older don't, and refuse `effort`; models after 5.5 may refuse to stop
+    /// thinking, and a typed-in one that isn't Haiku may refuse either, so each gets only what it's sure to take.
+    private static func anthropicBody(model: String, system: String, text: String, thinks: Bool) -> [String: Any] {
+        var body: [String: Any] = ["model": model, "system": system, "messages": [["role": "user", "content": text]],
+                                   "max_tokens": 16000] // required; thinking counts toward it
+        if model.hasPrefix("claude-haiku-"), !model.hasPrefix("claude-haiku-4") { body["output_config"] = ["effort": "low"] }
+        if model.hasPrefix("claude-haiku-5-5"), !thinks { body["thinking"] = ["type": "disabled"] }
         return body
     }
 
@@ -143,12 +168,19 @@ enum Rewriter {
 
     /// Chat models this key can use, best guess first (embedding, speech and image models left out).
     static func models(_ provider: Provider, key: String) async throws -> [String] {
-        guard let url = URL(string: provider.baseURL + "models"), url.host != nil else {
+        guard let url = URL(string: provider.baseURL + (provider == .anthropic ? "models?limit=1000" : "models")), url.host != nil else {
             throw YapsmithError(message: "The AI address isn't valid.")
         }
-        let json = try await send(authorized(url, key: key, timeout: 20), provider: provider)
-        let ids = ((json["data"] as? [[String: Any]]) ?? []).compactMap { ($0["id"] as? String)?.replacingOccurrences(of: "models/", with: "") }
+        let json = try await send(authorized(url, provider, key: key, timeout: 20), provider: provider)
+        let list = (json["data"] as? [[String: Any]]) ?? []
+        if provider == .anthropic { return haikus(list) }
+        let ids = list.compactMap { ($0["id"] as? String)?.replacingOccurrences(of: "models/", with: "") }
         return usable(ids, provider)
+    }
+
+    /// Anthropic says which line each model belongs to, and lists the newest first.
+    static func haikus(_ list: [[String: Any]]) -> [String] {
+        list.filter { $0["line"] as? String == "haiku" }.compactMap { $0["id"] as? String }
     }
 
     static func usable(_ ids: [String], _ provider: Provider) -> [String] {
@@ -170,10 +202,11 @@ enum Rewriter {
         return rank(a) != rank(b) ? rank(a) < rank(b) : a > b
     }
 
-    private static func authorized(_ url: URL, key: String, timeout: TimeInterval) -> URLRequest {
+    private static func authorized(_ url: URL, _ provider: Provider, key: String, timeout: TimeInterval) -> URLRequest {
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.setValue("Bearer \(key.trimmingCharacters(in: .whitespacesAndNewlines))", forHTTPHeaderField: "Authorization")
         request.setValue("Yapsmith", forHTTPHeaderField: "X-Title")
+        if provider == .anthropic { request.setValue("2026-10-21", forHTTPHeaderField: "anthropic-version") }
         return request
     }
 
@@ -199,6 +232,7 @@ enum Rewriter {
         switch status {
         case 401, 403: "\(provider.name) didn't accept the key. Check it in Settings › AI."
         case 429 where provider == .openAI: "Your OpenAI account is out of credit or at its limit. Check billing on platform.openai.com, or try again later."
+        case 429 where provider == .anthropic: "Your Anthropic account is at its limit. Check it on platform.claude.com, or try again later."
         case 429: "Your free \(provider.name) limit is used up for now. Try again later, or switch provider in Settings › AI."
         default: detail ?? "\(provider.name) sent an unexpected reply (\(status))."
         }

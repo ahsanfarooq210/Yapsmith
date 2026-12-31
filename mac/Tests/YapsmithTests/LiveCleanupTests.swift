@@ -15,8 +15,8 @@ struct LiveCleanupTests {
         #expect(LiveCleanup.nextPiece(in: "It is ready. Send it.") == nil, "too short to be worth it")
     }
 
-    @Test("Smaller pieces on OpenAI") func smallerPiecesOnOpenAI() {
-        #expect(LiveCleanup.pieceWords(.openAI) == 25 && LiveCleanup.pieceWords(.groq) == 40, "free tiers have tight limits")
+    @Test("Smaller pieces on paid keys") func smallerPiecesOnPaidKeys() {
+        #expect(LiveCleanup.pieceWords(.openAI) == 25 && LiveCleanup.pieceWords(.anthropic) == 25 && LiveCleanup.pieceWords(.groq) == 40, "free tiers have tight limits")
         let two = start.components(separatedBy: "Ahmed")[0] // 35 words
         #expect(LiveCleanup.nextPiece(in: two + "It is long.", words: 25) == two)
         #expect(LiveCleanup.nextPiece(in: two + "It is long.") == nil)

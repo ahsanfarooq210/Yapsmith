@@ -17,7 +17,7 @@ YAPSMITH_TEST_KEY=… .build/release/Yapsmith --voice-test   # dictation with ma
 YAPSMITH_TEST_KEY=… .build/release/Yapsmith --speed-test speech.wav en-US   # how long the text takes after the last word (16 kHz file)
 ```
 
-`YAPSMITH_TEST_PROVIDER` (`gemini`, `groq`, `openRouter`, `openAI`) and `YAPSMITH_TEST_MODEL` choose the service. Tests never touch the Keychain.
+`YAPSMITH_TEST_PROVIDER` (`gemini`, `groq`, `openRouter`, `openAI`, `anthropic`) and `YAPSMITH_TEST_MODEL` choose the service. Tests never touch the Keychain.
 
 The app runs on macOS 14 and later. macOS 14 and 15 use Apple's older speech engine and have no on-device AI model; `Yapsmith.app/Contents/MacOS/Yapsmith --old-speech` does the same on a newer Mac (Dictation must be on in System Settings › Keyboard; your saved AI key isn't read). It isn't the same as running on macOS 14: check a release there too.
 
