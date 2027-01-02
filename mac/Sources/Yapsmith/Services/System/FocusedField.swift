@@ -56,7 +56,13 @@ enum FocusedField {
            let rangeValue, CFGetTypeID(rangeValue) == AXValueGetTypeID() {
             AXValueGetValue(rangeValue as! AXValue, .cfRange, &range)
         }
-        let cursor = String.Index(utf16Offset: min(range.location, text.utf16.count), in: text)
+        return before(range.location, in: text, limit: limit)
+    }
+
+    /// Apps report -1 when they don't know where the cursor is; then it counts as the end.
+    static func before(_ location: Int, in text: String, limit: Int) -> String {
+        let end = text.utf16.count
+        let cursor = String.Index(utf16Offset: location < 0 ? end : min(location, end), in: text)
         return String(text[..<cursor].suffix(limit))
     }
 }

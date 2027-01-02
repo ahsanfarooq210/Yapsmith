@@ -44,10 +44,15 @@ enum Updates {
         try? await center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
     }
 
+    @MainActor private static var installing = false
+
     /// One click, from the menu or the notification: ask GitHub again, download, swap the app in place, relaunch.
     /// Downloads made by the app aren't quarantined, so there's no "Open Anyway" for updates.
     @MainActor
     static func installLatest() async {
+        guard !installing else { return } // from the menu and the notification at once
+        installing = true
+        defer { installing = false }
         HUD.show("Checking for updates…", .progress)
         var page: URL? // once a release is found, anything that goes wrong falls back to its page
         do {
@@ -58,7 +63,10 @@ enum Updates {
             let (file, _) = try await URLSession.shared.download(from: dmg)
             HUD.show("Installing…", .progress)
             let app = Bundle.main.bundleURL
-            try await Task.detached { try replace(app, withAppIn: file) }.value
+            try await Task.detached {
+                defer { try? FileManager.default.removeItem(at: file) }
+                try replace(app, withAppIn: file)
+            }.value
             relaunch(app)
         } catch {
             Log.add("Update failed: \(error.localizedDescription)")

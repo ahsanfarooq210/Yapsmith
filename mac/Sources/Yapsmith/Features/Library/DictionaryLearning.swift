@@ -56,6 +56,7 @@ enum DictionaryLearning {
             switch part.change {
             case .same: removed = []
             case .removed: removed.append(part.word)
+            case .added where removed.count > 30: continue // a passage replaced, not a word fixed
             case .added:
                 let word = part.word.trimmingCharacters(in: .punctuationCharacters), old = letters(removed.joined())
                 let shaped = word.dropFirst().contains(where: \.isUppercase) || word.contains(where: \.isNumber) && word.contains(where: \.isLetter)

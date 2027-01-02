@@ -57,6 +57,7 @@ final class Palette: ObservableObject {
     @Published var row = 0
     private var panel: PalettePanel?
     private var task: Task<Void, Never>?
+    private var isQuick = false
     /// Tests put their own here.
     var rewrite: (Action, String, Length, Int) async throws -> [String] = { try await Rewriter.run($0, text: $1, length: $2, count: $3) }
 
@@ -178,13 +179,22 @@ final class Palette: ObservableObject {
     /// Hotkey straight to an action: no palette, just the pill.
     func quick(_ action: Action) async {
         guard Settings.shared.canRewrite else { return askForKey() }
-        let app = Self.frontApp
+        guard !isQuick else { return } // the same key again: both would be pasted
+        isQuick = true
+        defer { isQuick = false }
+        let app = Self.frontApp, front = Self.frontID
         guard let text = await Self.grabSelection() else { return }
         HUD.show(action.progress, .progress)
         do {
             let versions = try await Rewriter.run(action, text: text, count: 1)
-            await TextBridge.paste(versions[0])
             History.shared.add(action: action.title, app: app, original: text, result: versions[0])
+            guard Self.frontID == front else { // pasting would land in the app they went to
+                return HUD.show("\(action.title) is ready. Click to copy it.", .info("square.on.square")) {
+                    TextBridge.copy(versions[0])
+                    HUD.copied()
+                }
+            }
+            await TextBridge.paste(versions[0])
             HUD.show("Replaced", .done, badge: "⌘Z")
         } catch {
             HUD.show(error.localizedDescription, .error)
@@ -299,6 +309,7 @@ final class Palette: ObservableObject {
 
     // MARK: Selection and panel
 
+    private static var frontID: pid_t? { NSWorkspace.shared.frontmostApplication?.processIdentifier }
     private static var frontApp: String { Library.appName(NSWorkspace.shared.frontmostApplication?.localizedName) }
 
     private static func trusted() -> Bool {

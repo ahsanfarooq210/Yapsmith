@@ -80,4 +80,10 @@ struct CleanupTests {
         #expect(Cleanup.tidy("Meeting at ten.", raw: rambling) == nil, "a summary is refused")
         #expect(Cleanup.tidy("Meet at ten.", raw: rambling + " scratch that meet at ten") != nil, "take-backs may shorten")
     }
+
+    @Test("Only the model's own quotes are removed") func quotes() {
+        #expect(Cleanup.tidy("\"See you at five.\"", raw: "see you at five") == "See you at five.")
+        #expect(Cleanup.tidy("He said \"hello\"", raw: "he said hello") == "He said \"hello\"")
+        #expect(Cleanup.tidy("“Yes” or “no”", raw: "yes or no") == "“Yes” or “no”")
+    }
 }

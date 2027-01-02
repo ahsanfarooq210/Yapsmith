@@ -57,5 +57,5 @@ final class MicMenu: NSMenu, NSMenuDelegate {
         }
     }
 
-    @objc private func pick(_ item: NSMenuItem) { Settings.shared.micUID = item.representedObject as? String ?? "" }
+    @MainActor @objc private func pick(_ item: NSMenuItem) { Settings.shared.micUID = item.representedObject as? String ?? "" }
 }

@@ -52,13 +52,15 @@ enum Rewriter {
                 }
             }
         }
+        // JSON that can't be read, like a cut-off one, must not replace the user's text.
+        if output.range(of: #"\{\s*"versions"\s*:"#, options: .regularExpression) != nil { return [] }
         let plain = output.replacingOccurrences(of: "```json", with: "").replacingOccurrences(of: "```", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return plain.isEmpty ? [] : [plain]
     }
 
-    static func run(_ action: Action, text: String, length: Length = .same, count: Int) async throws -> [String] {
-        let words = await Library.shared.words
+    @MainActor static func run(_ action: Action, text: String, length: Length = .same, count: Int) async throws -> [String] {
+        let words = Library.shared.words
         let notes = Settings.shared.toneNotes + (words.isEmpty ? "" : " Spell these exactly: \(words.joined(separator: ", ")).")
         let hasText = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let output = try await complete(system: systemPrompt(action, length: length, count: count, notes: notes, hasText: hasText),
@@ -69,7 +71,7 @@ enum Rewriter {
     }
 
     /// Connects to the provider ahead of a request, which then starts about 0.4 s sooner. Sends no key and no text.
-    static func connect() {
+    @MainActor static func connect() {
         guard let url = URL(string: Settings.shared.provider.baseURL), url.host != nil else { return }
         var request = URLRequest(url: url, timeoutInterval: 10)
         request.httpMethod = "HEAD"
@@ -78,7 +80,7 @@ enum Rewriter {
 
     /// One model call with the user's own key, straight to their provider. `thinks`: false for a job so simple that
     /// thinking first only adds a wait, like dictation cleanup.
-    static func complete(system: String, text: String, timeout: TimeInterval = 60, thinks: Bool = true) async throws -> String {
+    @MainActor static func complete(system: String, text: String, timeout: TimeInterval = 60, thinks: Bool = true) async throws -> String {
         let settings = Settings.shared
         if settings.offlineMode { return try await onDevice(system: system, text: text) }
         guard settings.hasKey else { throw YapsmithError(message: "Add a free AI key in Settings › AI to use this.") }
@@ -101,15 +103,15 @@ enum Rewriter {
 
     /// The text of a model's answer; nil when there is none.
     static func reply(_ json: [String: Any], _ provider: Provider) throws -> String? {
-        guard provider == .anthropic else {
-            return ((json["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any])?["content"] as? String
-        }
+        let choice = (json["choices"] as? [[String: Any]])?.first
         // Checked first: what comes with these is cut off, and would replace the user's text.
-        switch json["stop_reason"] as? String {
+        switch (provider == .anthropic ? json["stop_reason"] : choice?["finish_reason"]) as? String {
         case "refusal": throw YapsmithError(message: "Claude declined this one. Try wording it differently.")
-        case "max_tokens", "model_context_window_exceeded": throw YapsmithError(message: "That's too long for one go. Try a shorter piece of text.")
+        case "content_filter": throw YapsmithError(message: "\(provider.name) declined this one. Try wording it differently.")
+        case "max_tokens", "model_context_window_exceeded", "length": throw YapsmithError(message: "That's too long for one go. Try a shorter piece of text.")
         default: break
         }
+        guard provider == .anthropic else { return (choice?["message"] as? [String: Any])?["content"] as? String }
         // Thinking comes in blocks of its own, before the answer.
         return (json["content"] as? [[String: Any]])?.filter { $0["type"] as? String == "text" }.compactMap { $0["text"] as? String }.joined()
     }
@@ -167,7 +169,7 @@ enum Rewriter {
     }
 
     /// Chat models this key can use, best guess first (embedding, speech and image models left out).
-    static func models(_ provider: Provider, key: String) async throws -> [String] {
+    @MainActor static func models(_ provider: Provider, key: String) async throws -> [String] {
         guard let url = URL(string: provider.baseURL + (provider == .anthropic ? "models?limit=1000" : "models")), url.host != nil else {
             throw YapsmithError(message: "The AI address isn't valid.")
         }

@@ -40,7 +40,15 @@ enum Hotkeys {
             ?? actions.first { $0.id == id }!.fallback
     }
 
-    static func set(_ id: String, _ shortcut: Shortcut?) {
+    /// The other action that already has these keys. macOS gives them to only one, so the second would never work.
+    static func owner(of new: Shortcut, besides id: String) -> String? {
+        actions.first { $0.id != id && shortcut($0.id).keyCode == new.keyCode && shortcut($0.id).modifiers == new.modifiers }?.title
+    }
+
+    /// nil goes back to the default.
+    @MainActor static func set(_ id: String, _ shortcut: Shortcut?) {
+        let new = shortcut ?? actions.first { $0.id == id }!.fallback
+        if let owner = owner(of: new, besides: id) { return HUD.show("\(new.label) is already used for \(owner)", .error) }
         UserDefaults.app.set(shortcut.flatMap { try? JSONEncoder().encode($0) }, forKey: "hotkey.\(id)")
         apply()
     }

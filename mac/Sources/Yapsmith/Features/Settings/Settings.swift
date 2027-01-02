@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 
+@MainActor
 final class Settings: ObservableObject {
     static let shared = Settings()
     private let defaults = UserDefaults.app
@@ -8,11 +9,14 @@ final class Settings: ObservableObject {
     @Published var provider: Provider {
         didSet {
             defaults.set(provider.rawValue, forKey: "provider")
+            loadingKey = true // a key the Keychain won't hand over reads as empty, and saving that would delete it
             apiKey = Keychain.read(provider.rawValue)
+            loadingKey = false
             model = defaults.string(forKey: "model.\(provider.rawValue)") ?? ""
         }
     }
-    @Published var apiKey: String { didSet { Keychain.save(apiKey, for: provider.rawValue) } }
+    private var loadingKey = false
+    @Published var apiKey: String { didSet { if !loadingKey, apiKey != oldValue { Keychain.save(apiKey, for: provider.rawValue) } } }
     @Published var model: String { didSet { defaults.set(model, forKey: "model.\(provider.rawValue)") } }
     @Published var customURL: String { didSet { defaults.set(customURL, forKey: "customURL") } }
     @Published var showVersions: Bool { didSet { defaults.set(showVersions, forKey: "showVersions") } }

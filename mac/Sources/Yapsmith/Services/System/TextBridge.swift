@@ -8,7 +8,21 @@ enum TextBridge {
         return AXIsProcessTrustedWithOptions([key: prompt] as CFDictionary)
     }
 
-    static func copySelection() async -> String? {
+    @MainActor private static var last: Task<Void, Never>?
+
+    /// One at a time: the second of two at once would take the first one's text for the user's clipboard and keep it there.
+    @MainActor private static func inTurn<T: Sendable>(_ work: @escaping @Sendable () async -> T) async -> T {
+        let before = last
+        let task = Task { await before?.value; return await work() }
+        last = Task { _ = await task.value }
+        return await task.value
+    }
+
+    @MainActor static func copySelection() async -> String? { await inTurn { await copyNow() } }
+    @MainActor static func paste(_ text: String) async { await inTurn { await pasteNow(text) } }
+
+    // Off the main thread: reading the clipboard can wait on the app that filled it.
+    private static func copyNow() async -> String? {
         let board = NSPasteboard.general
         let saved = snapshot(board)
         let before = board.changeCount
@@ -29,15 +43,16 @@ enum TextBridge {
         NSPasteboard.general.setString(text, forType: .string)
     }
 
-    static func paste(_ text: String) async {
+    private static func pasteNow(_ text: String) async {
         let board = NSPasteboard.general
         let saved = snapshot(board)
         board.clearContents()
         board.setString(text, forType: .string)
+        let ours = board.changeCount
         press(kVK_ANSI_V)
         // Give the target app time to read the clipboard before we restore the old contents.
         try? await Task.sleep(for: .milliseconds(350))
-        restore(board, saved)
+        if board.changeCount == ours { restore(board, saved) } // else something was copied meanwhile, and that wins
     }
 
     private static func press(_ key: Int) {

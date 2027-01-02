@@ -215,6 +215,8 @@ final class Dictation {
         }
         mic.heard = self.mic?.heard ?? false // what the last one heard still counts
         await mic.start()
+        // Stopped or cancelled while it opened: nothing else would ever close it.
+        guard isActive, self.recognizer === recognizer else { return await mic.stop() }
         self.mic = mic
     }
 
@@ -296,6 +298,7 @@ final class Dictation {
     }
 
     private func teardown() {
+        if let mic { Task { await mic.stop() } } // one reopened while the text was being finished is still on
         mic = nil
         recognizer = nil
         selection = nil

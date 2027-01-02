@@ -31,7 +31,13 @@ final class Mic: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchec
         session.addInput(input)
         session.addOutput(output)
         for (name, object) in [(AVCaptureDevice.wasDisconnectedNotification, device as AnyObject), (AVCaptureSession.runtimeErrorNotification, session)] {
-            observers.append(NotificationCenter.default.addObserver(forName: name, object: object, queue: .main) { _ in MainActor.assumeIsolated { lost() } })
+            observers.append(NotificationCenter.default.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, !self.observers.isEmpty else { return } // unplugging sends both; one is enough
+                    self.forget()
+                    lost()
+                }
+            })
         }
     }
 
@@ -45,7 +51,7 @@ final class Mic: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchec
     func start() async { await onBackground { self.session.startRunning() } }
 
     /// Returns once the last of the audio has been handed over.
-    func stop() async {
+    @MainActor func stop() async {
         forget()
         await onBackground {
             self.session.stopRunning()

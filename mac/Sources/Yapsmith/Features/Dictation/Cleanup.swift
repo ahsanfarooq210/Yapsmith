@@ -214,11 +214,15 @@ enum Cleanup {
 
     /// nil when the reply is empty or looks invented (much longer than what was said), so the caller falls back.
     nonisolated static func tidy(_ output: String, raw: String) -> String? {
-        let text = output.replacingOccurrences(of: "```", with: "")
+        var text = output.replacingOccurrences(of: "```", with: "")
             .replacingOccurrences(of: "<speech>", with: "").replacingOccurrences(of: "</speech>", with: "")
             .replacingOccurrences(of: #"[ \t]+\n"#, with: "\n", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "\"“”"))
+        // Quotes around the whole reply are the model's; any others are part of what was said.
+        let quotes: Set<Character> = ["\"", "“", "”"]
+        if text.count > 1, quotes.contains(text.first!), quotes.contains(text.last!), !text.dropFirst().dropLast().contains(where: quotes.contains) {
+            text = text.dropFirst().dropLast().trimmingCharacters(in: .whitespacesAndNewlines)
+        }
         let rawWords = raw.split(whereSeparator: \.isWhitespace).count
         let words = text.replacingOccurrences(of: listItem, with: "", options: .regularExpression).split(whereSeparator: \.isWhitespace).count
         // Under half the length is a summary, which dictation never is, unless the speaker took something back.

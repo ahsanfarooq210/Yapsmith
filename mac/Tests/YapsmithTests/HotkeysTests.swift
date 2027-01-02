@@ -15,4 +15,10 @@ struct HotkeysTests {
                                     context: nil, characters: "r", charactersIgnoringModifiers: "r", isARepeat: false, keyCode: 15)!
         #expect(Hotkeys.shortcut(from: bare) == nil, "a key without modifiers would hijack typing")
     }
+
+    @Test("Keys another action has are found") func takenKeys() {
+        let palette = Hotkeys.shortcut("palette")
+        #expect(Hotkeys.owner(of: palette, besides: "shorten") == "Open the palette")
+        #expect(Hotkeys.owner(of: palette, besides: "palette") == nil, "keeping its own is fine")
+    }
 }

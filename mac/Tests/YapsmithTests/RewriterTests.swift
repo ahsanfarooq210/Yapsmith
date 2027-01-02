@@ -113,4 +113,14 @@ struct RewriterTests {
         #expect(brief.contains("Done when") && brief.contains("in English"), "Prompt Engineer writes an English brief")
         #expect(!Rewriter.systemPrompt(Action.reply, length: .same, count: 1, notes: "").contains("only rewrite"), "a reply isn't a rewrite")
     }
+
+    @Test("A cut-off answer never replaces the text") func cutOffAnswers() throws {
+        for reason in ["length", "content_filter"] {
+            #expect(throws: YapsmithError.self) {
+                try Rewriter.reply(["choices": [["message": ["content": "Hi"], "finish_reason": reason]]], .groq)
+            }
+        }
+        #expect(try Rewriter.reply(["choices": [["message": ["content": "Hi"], "finish_reason": "stop"]]], .groq) == "Hi")
+        #expect(Rewriter.parseVersions(#"{"versions": ["Half a sent"#).isEmpty, "half the JSON isn't an answer")
+    }
 }

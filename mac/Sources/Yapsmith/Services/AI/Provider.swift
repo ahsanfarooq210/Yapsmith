@@ -63,7 +63,7 @@ enum Provider: String, CaseIterable {
         return "https://api.groq.com/openai/v1/"
     }
 
-    var baseURL: String {
+    @MainActor var baseURL: String {
         switch self {
         case .gemini: "https://generativelanguage.googleapis.com/v1beta/openai/"
         case .groq: Self.groqURL

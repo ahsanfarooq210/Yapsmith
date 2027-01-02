@@ -33,4 +33,15 @@ struct DictionaryLearningTests {
     @Test("Edit distance") func editDistance() {
         #expect(DictionaryLearning.distance("kitten", "sitting") == 3 && DictionaryLearning.distance("", "abc") == 3)
     }
+
+    @Test("A replaced passage isn't learned from") func replacedPassage() {
+        let passage = (0..<40).map { _ in "blah" }.joined(separator: " ")
+        #expect(fixes("call \(passage) support", "call Kubernetes support", []).isEmpty)
+    }
+
+    @Test("The text before the cursor") func textBeforeTheCursor() {
+        #expect(FocusedField.before(5, in: "Hello there", limit: 400) == "Hello")
+        #expect(FocusedField.before(-1, in: "Hello", limit: 400) == "Hello", "unknown: the end, and no crash")
+        #expect(FocusedField.before(99, in: "Hello", limit: 3) == "llo")
+    }
 }

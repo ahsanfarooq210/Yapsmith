@@ -249,15 +249,22 @@ struct SettingsView: View {
     private func testKey() {
         guard settings.hasKey else { return }
         test = .running
+        let provider = settings.provider, key = settings.apiKey
+        // Switched or retyped meanwhile: the answer is about the old one, and its model would be saved for the new one.
+        let isCurrent = { settings.provider == provider && settings.apiKey == key }
         Task {
             do {
-                if let found = try? await Rewriter.models(settings.provider, key: settings.apiKey), !found.isEmpty {
+                let found = try? await Rewriter.models(provider, key: key)
+                guard isCurrent() else { return }
+                if let found, !found.isEmpty {
                     models = found
                     if settings.model.isEmpty, !found.contains(settings.activeModel) { settings.model = found[0] }
                 }
                 _ = try await Rewriter.complete(system: "Reply with the single word OK.", text: "ping")
+                guard isCurrent() else { return }
                 test = .works(settings.offlineMode ? "Apple’s model on this Mac" : settings.activeModel)
             } catch {
+                guard isCurrent() else { return }
                 test = .failed(error.localizedDescription)
             }
         }
